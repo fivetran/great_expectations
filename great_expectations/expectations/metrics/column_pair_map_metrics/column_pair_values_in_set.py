@@ -26,6 +26,8 @@ class ColumnPairValuesInSet(ColumnPairMapMetricProvider):
         "table",
         "column_A",
         "column_B",
+        "row_condition",
+        "condition_parser",
         "ignore_row_if",
     )
 

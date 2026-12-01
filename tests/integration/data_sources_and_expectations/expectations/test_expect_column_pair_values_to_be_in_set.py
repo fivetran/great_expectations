@@ -4,6 +4,7 @@ import pytest
 import great_expectations.expectations as gxe
 from great_expectations.core.result_format import ResultFormat
 from great_expectations.datasource.fluent.interfaces import Batch
+from great_expectations.expectations.row_conditions import Column
 from tests.integration.conftest import parameterize_batch_for_data_sources
 from tests.integration.data_sources_and_expectations.data_source_lists import (
     JUST_PANDAS_DATA_SOURCES,
@@ -29,6 +30,13 @@ NON_DEFAULT_INDEX = pd.DataFrame(
         "country": ["DE", "FR"],
     },
     index=[10, 20],
+)
+
+
+FILTER_COL = "filter_col"
+# the row condition `filter_col > 0` excludes the first row
+ROW_CONDITION_DATA = pd.DataFrame(
+    {"foo": [1, 2, 3, 4], "bar": [1, 2, 3, 9], FILTER_COL: [0, 1, 1, 1]}
 )
 
 
@@ -116,6 +124,46 @@ def test_pandas_non_default_index_returns_verdict(batch_for_datasource: Batch) -
 
     assert result_dict["element_count"] == 2
     assert result_dict["missing_count"] == 0
+
+
+@parameterize_batch_for_data_sources(data_source_configs=ALL_DATA_SOURCES, data=ROW_CONDITION_DATA)
+def test_row_condition_filters_rows(batch_for_datasource: Batch) -> None:
+    """Rows excluded by the row condition are not counted, nor reported as unexpected."""
+    expectation = gxe.ExpectColumnPairValuesToBeInSet(
+        column_A="foo",
+        column_B="bar",
+        value_pairs_set=[(2, 2), (3, 3)],
+        row_condition=Column(FILTER_COL) > 0,
+    )
+
+    result = batch_for_datasource.validate(expectation, result_format=ResultFormat.COMPLETE)
+
+    assert not result.exception_info["raised_exception"], result.exception_info
+    assert not result.success
+    result_dict = result.to_json_dict()["result"]
+    assert result_dict["element_count"] == 3
+    assert result_dict["missing_count"] == 0
+    assert result_dict["unexpected_count"] == 1
+    assert result_dict["partial_unexpected_list"] == [[4, 9]]
+
+
+@parameterize_batch_for_data_sources(data_source_configs=ALL_DATA_SOURCES, data=ROW_CONDITION_DATA)
+@pytest.mark.parametrize("result_format", [ResultFormat.BOOLEAN_ONLY, ResultFormat.COMPLETE])
+def test_row_condition_excludes_unexpected_row(
+    batch_for_datasource: Batch, result_format: ResultFormat
+) -> None:
+    # the only pair outside the set, (1, 1), is in the row the row condition excludes
+    expectation = gxe.ExpectColumnPairValuesToBeInSet(
+        column_A="foo",
+        column_B="bar",
+        value_pairs_set=[(2, 2), (3, 3), (4, 9)],
+        row_condition=Column(FILTER_COL) > 0,
+    )
+
+    result = batch_for_datasource.validate(expectation, result_format=result_format)
+
+    assert not result.exception_info["raised_exception"], result.exception_info
+    assert result.success
 
 
 @pytest.mark.parametrize(
