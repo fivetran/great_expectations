@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -134,6 +135,14 @@ PANDAS_TEST_CASES = [
     pytest.param(
         Column("quantity").is_in([1, 2]),
         id="condition-in",
+    ),
+    pytest.param(
+        Column("quantity") == np.int64(1),
+        id="condition-numpy-int-eq",
+    ),
+    pytest.param(
+        Column("amount") < np.float64(1.5),
+        id="condition-numpy-float-lt",
     ),
     pytest.param(
         Column("name").is_not_null(),
@@ -277,6 +286,14 @@ SQL_TEST_CASES = [
     pytest.param(
         Column("quantity").is_in([1, 2]),
         id="condition-in",
+    ),
+    pytest.param(
+        Column("quantity") == np.int64(1),
+        id="condition-numpy-int-eq",
+    ),
+    pytest.param(
+        Column("amount") < np.float64(1.5),
+        id="condition-numpy-float-lt",
     ),
     pytest.param(
         Column("name").is_not_null(),
