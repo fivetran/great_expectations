@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 from collections import UserDict
 from types import ModuleType
 from typing import (
@@ -116,6 +117,15 @@ def _is_databricks_dialect(dialect: ModuleType | sa.Dialect | Type[sa.Dialect]) 
     except Exception:
         pass
     return False
+
+
+def _regex_has_verbose_flag(regex: str) -> bool:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return bool(re.compile(regex).flags & re.VERBOSE)
+        except re.error:
+            return False
 
 
 def get_dialect_regex_expression(  # noqa: C901, PLR0911, PLR0912, PLR0915 # FIXME CoP
@@ -397,7 +407,11 @@ def get_dialect_regex_expression(  # noqa: C901, PLR0911, PLR0912, PLR0915 # FIX
     # `re.search`: against `Alice`, each of `a?`, `z*`, `[0-9]*`, `\d*`, `^`, `$` and `x|`
     # yields `0`, and the empty pattern yields `NULL`.
     if getattr(dialect, "name", None) == GXSqlDialect.EXASOL.value:
-        substring_search = f"(*LF)(?s:.*)(?:{regex})(?s:.*)"
+        # In verbose mode a trailing `#` comment would otherwise run past the group's `)`.
+        if _regex_has_verbose_flag(regex):
+            substring_search = f"(*LF)(?s:.*)(?x:{regex}\n)(?s:.*)"
+        else:
+            substring_search = f"(*LF)(?s:.*)(?:{regex})(?s:.*)"
         if positive:
             return sqlalchemy.BinaryExpression(
                 column,

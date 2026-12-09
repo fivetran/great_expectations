@@ -65,6 +65,11 @@ NEWLINE_STRINGS = "newline_strings"
 
 NEWLINE_DATA = pd.DataFrame({NEWLINE_STRINGS: ["a\nb", "a\rb", "axb"]})
 
+# Also kept out of DATA: the pattern below is the case, not the values.
+VERBOSE_STRINGS = "verbose_strings"
+
+VERBOSE_DATA = pd.DataFrame({VERBOSE_STRINGS: ["xxabcyy", "abc", "abc abc"]})
+
 
 @parameterize_batch_for_data_sources(
     data_source_configs=[SnowflakeDatasourceTestConfig()], data=DATA
@@ -368,3 +373,22 @@ def test_exasol_added_wildcards_still_cross_a_newline(batch_for_datasource: Batc
         "wildcards the Exasol branch adds have stopped crossing one, which is what removing "
         "the DOTALL modifier does instead of scoping it"
     )
+
+
+@parameterize_batch_for_data_sources(
+    data_source_configs=[ExasolDatasourceTestConfig()],
+    data=VERBOSE_DATA,
+)
+def test_exasol_verbose_pattern_trailing_comment(batch_for_datasource: Batch) -> None:
+    """A verbose-mode pattern ending in a `#` comment must reach the server balanced.
+
+    The comment runs to the end of the pattern, which is past the `)` the Exasol branch wraps
+    the caller's pattern in; terminated, every value here matches, as `re.search` says.
+    """
+    expectation = gxe.ExpectColumnValuesToMatchRegex(
+        column=VERBOSE_STRINGS, regex="(?x) abc  # three letters"
+    )
+
+    result = batch_for_datasource.validate(expectation)
+
+    assert result.success

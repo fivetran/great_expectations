@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import random
+import sys
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, Callable, Final, List, Union
 from unittest import mock
@@ -1889,6 +1890,107 @@ def test_get_dialect_regex_expression_resolves_exasol_aggregate_family() -> None
     assert str(not_match_query.compile(compile_kwargs={"literal_binds": True})) == (
         "SELECT a \nWHERE NOT (a REGEXP_LIKE '(*LF)(?s:.*)(?:test)(?s:.*)')"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "regex,positive,expected_sql",
+    [
+        pytest.param(
+            "(?x) abc  # three letters",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?x:(?x) abc  # three letters\n)(?s:.*)'",
+            id="leading-verbose-flag-with-trailing-comment",
+        ),
+        pytest.param(
+            "(?ix) a b c # letters",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?x:(?ix) a b c # letters\n)(?s:.*)'",
+            id="leading-verbose-and-ignorecase-flags-with-trailing-comment",
+        ),
+        pytest.param(
+            "(?x) abc # comment",
+            False,
+            "a NOT REGEXP_LIKE '(*LF)(?s:.*)(?x:(?x) abc # comment\n)(?s:.*)'",
+            id="negative-form-shares-the-terminated-literal",
+        ),
+        pytest.param(
+            "(?x:a b)c",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?:(?x:a b)c)(?s:.*)'",
+            id="scoped-verbose-group-closes-itself",
+        ),
+        pytest.param(
+            "a b",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?:a b)(?s:.*)'",
+            id="no-verbose-mode",
+        ),
+        pytest.param(
+            "(",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?:()(?s:.*)'",
+            id="pattern-python-rejects",
+        ),
+    ],
+)
+def test_get_dialect_regex_expression_terminates_exasol_trailing_comment(
+    regex: str, positive: bool, expected_sql: str
+) -> None:
+    """The wrapped literal must survive a comment the caller's own pattern leaves open.
+
+    In verbose mode (`re.VERBOSE`, set by a leading `(?x)` or by `(?ix)` and friends) a `#`
+    runs to the end of the pattern, so a caller's trailing comment would otherwise swallow
+    the `)` that closes the wrapping's group and the trailing `(?s:.*)`, leaving the server
+    an unbalanced pattern that it rejects. A newline ends the comment there and is ignorable
+    whitespace in verbose mode.
+
+    That group is `(?x:...)`, not `(?:...)`. A newline alone is not enough, because verbose
+    mode can also arrive from a flag placed after the start of the pattern: Python 3.10
+    applies such a flag to the whole pattern, while PCRE applies it forward from where it
+    appears, so at the end of the caller's pattern extended mode would be off and the
+    newline a literal character -- a match Python accepts and the server rejects. Wrapping
+    the caller's pattern in `(?x:...)` puts the server in extended mode across all of it,
+    which is what Python 3.10's global flag means.
+
+    Only a pattern Python compiles with VERBOSE gets that group and newline. Outside verbose
+    mode a newline is a literal character, so the literal must stay byte-for-byte the plain
+    `(?:...)` form -- which is what the `a b`, scoped `(?x:a b)c` and uncompilable `(` cases
+    pin, and what the parameterized rendering test above pins for a plain pattern.
+    """
+    stub: Any = _DialectDetectionStub(name="exasol")
+
+    result: Any = get_dialect_regex_expression(
+        column=sa.column("a"), regex=regex, dialect=stub, positive=positive
+    )
+
+    assert result is not None
+    rendered = str(result.compile(compile_kwargs={"literal_binds": True}))
+    assert rendered == expected_sql
+
+
+@pytest.mark.unit
+def test_get_dialect_regex_expression_keeps_verbose_mode_on_across_a_mid_pattern_flag() -> None:
+    """A flag after the start of the caller's pattern must not make the newline a literal.
+
+    Only Python 3.10 compiles `(?:(?x)a)b` at all, and it applies the flag to the whole
+    pattern, so `re.search` matches `ab`. PCRE scopes the same flag to the group it sits in,
+    which is why a verbose literal puts the caller's pattern in an outer `(?x:...)` group
+    and not a plain `(?:...)`: there extended mode covers the appended newline wherever the
+    caller's own flag appears. On 3.11+ the pattern does not compile, so it takes the
+    unchanged path like any other rejected pattern.
+    """
+    regex = "(?:(?x)a)b"
+    stub: Any = _DialectDetectionStub(name="exasol")
+
+    result: Any = get_dialect_regex_expression(column=sa.column("a"), regex=regex, dialect=stub)
+
+    assert result is not None
+    rendered = str(result.compile(compile_kwargs={"literal_binds": True}))
+    if sys.version_info >= (3, 11):
+        assert rendered == "a REGEXP_LIKE '(*LF)(?s:.*)(?:(?:(?x)a)b)(?s:.*)'"
+    else:
+        assert rendered == "a REGEXP_LIKE '(*LF)(?s:.*)(?x:(?:(?x)a)b\n)(?s:.*)'"
 
 
 @pytest.fixture
