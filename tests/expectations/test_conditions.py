@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 from operator import eq, ge, gt, le, lt, ne
 
+import numpy as np
 import pytest
 
 from great_expectations.compatibility.pydantic import BaseModel, ValidationError
@@ -243,6 +244,23 @@ class TestComparisonCondition:
 
         with pytest.raises(ValidationError):
             ComparisonCondition(column=col, operator=Operator.NOT_EQUAL, parameter=None)
+
+    @pytest.mark.parametrize(
+        "parameter,expected",
+        [
+            pytest.param(np.int64(3), 3, id="int64"),
+            pytest.param(np.float64(2.5), 2.5, id="float64"),
+            pytest.param(np.bool_(True), True, id="bool"),
+            pytest.param(np.str_("active"), "active", id="str"),
+        ],
+    )
+    def test_numpy_scalar_parameter_is_stored_as_python_scalar(self, parameter, expected):
+        # A threshold taken from a DataFrame, such as df["x"].max(), is a NumPy scalar.
+        # Engines that render the parameter with repr() cannot parse "np.int64(3)".
+        cond = ComparisonCondition(column=Column("x"), operator=Operator.EQUAL, parameter=parameter)
+
+        assert type(cond.parameter) is type(expected)
+        assert cond.parameter == expected
 
 
 class TestNullityCondition:
