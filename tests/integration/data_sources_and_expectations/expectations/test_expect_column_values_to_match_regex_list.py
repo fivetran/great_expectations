@@ -15,6 +15,7 @@ from tests.integration.data_sources_and_expectations.data_source_lists import (
 from tests.integration.test_utils.data_source_config import (
     BigQueryDatasourceTestConfig,
     ClickHouseDatasourceTestConfig,
+    ExasolDatasourceTestConfig,
     GenericSQLDatasourceTestConfig,
     MySQLDatasourceTestConfig,
     PostgreSQLDatasourceTestConfig,
@@ -28,6 +29,7 @@ from tests.integration.test_utils.data_source_config.sqlite import SqliteDatasou
 SUPPORTED_SQL_DATA_SOURCES: Sequence[DataSourceTestConfig] = [
     BigQueryDatasourceTestConfig(),
     ClickHouseDatasourceTestConfig(),
+    ExasolDatasourceTestConfig(),
     MySQLDatasourceTestConfig(),
     PostgreSQLDatasourceTestConfig(),
     RedshiftDatasourceTestConfig(),
@@ -86,6 +88,43 @@ def test_basic_failure(batch_for_datasource: Batch) -> None:
     )
     result = batch_for_datasource.validate(expectation)
     assert not result.success
+
+
+@pytest.mark.parametrize(
+    "expectation,expected_success,expected_unexpected_count",
+    [
+        pytest.param(
+            gxe.ExpectColumnValuesToMatchRegexList(
+                column=BASIC_STRINGS,
+                regex_list=["b", "e", "h"],
+                match_on="any",
+            ),
+            True,
+            0,
+            id="any",
+        ),
+        pytest.param(
+            gxe.ExpectColumnValuesToMatchRegexList(
+                column=BASIC_STRINGS,
+                regex_list=["^a", "[a-z]{3}$"],
+                match_on="all",
+            ),
+            False,
+            2,
+            id="all",
+        ),
+    ],
+)
+@parameterize_batch_for_data_sources(data_source_configs=[ExasolDatasourceTestConfig()], data=DATA)
+def test_match_on_any_and_all(
+    batch_for_datasource: Batch,
+    expectation: gxe.ExpectColumnValuesToMatchRegexList,
+    expected_success: bool,
+    expected_unexpected_count: int,
+) -> None:
+    result = batch_for_datasource.validate(expectation)
+    assert result.success is expected_success
+    assert result.result["unexpected_count"] == expected_unexpected_count
 
 
 @parameterize_batch_for_data_sources(
