@@ -45,6 +45,245 @@ This table lists every deprecated item, the version that deprecated it, and the 
 | `gx-redshift` install extra (alias of `redshift`) | 1.21.0 | 2.0.0 | `great_expectations[redshift]` |
 | `CloudDataContext` and cloud mode of `get_context(...)` | 1.18.0 | 2.0.0 | `gx.get_context(mode="file")` or `mode="ephemeral"` |
 
+### 1.25.0 (2026-11-12)
+
+Compatibility: `zstandard` minimum 0.25.0 removed (extra `spark-connect`)
+
+#### Highlights
+
+- **Compare two columns in a row condition** — Row conditions can now compare two columns of the same row on pandas, Spark and SQL backends. `Column`'s comparison operators (`==`, `!=`, `<`, `<=`, `>`, `>=`) build a column-to-column condition when the right-hand side is another `Column`; it joins AND/OR groups, saves and reloads with a suite, and renders in Data Docs as written. Rows with a null in either column are excluded under every operator, and `is_in`/`is_not_in` reject a `Column` with a message pointing to the comparison operators. ([#12363](https://github.com/fivetran/great_expectations/pull/12363))
+
+  ```python
+  import great_expectations.expectations as gxe
+  from great_expectations.expectations.row_conditions import Column
+
+  gxe.ExpectColumnValuesToNotBeNull(
+      column="shipped_at",
+      row_condition=Column("end_date") > Column("start_date"),
+  )
+  ```
+
+- **SQL metrics and Expectations work with a row condition** — Distinct-values, median, quantile, value-counts, histogram, sample-values, regex-values, table head and column-pair Expectations and metrics no longer fail on SQL backends when a row condition is set. They previously emitted a SQLAlchemy 2.0 deprecation warning and raised an `ArgumentError` under SQLAlchemy 2.1. Results without a row condition are unchanged. ([#12364](https://github.com/fivetran/great_expectations/pull/12364), [#12368](https://github.com/fivetran/great_expectations/pull/12368))
+
+- **Rows containing NULLs are counted as unexpected on SQL** — On SQL backends, `ExpectColumnPairValuesAToBeGreaterThanB`, `ExpectColumnPairValuesToBeInSet`, `ExpectMulticolumnSumToEqual` and `ExpectCompoundColumnsToBeUnique` now count rows with a NULL in a compared column as unexpected, matching pandas. `unexpected_index_query` for `ExpectMulticolumnSumToEqual` now returns those rows too. ([#12255](https://github.com/fivetran/great_expectations/pull/12255))
+
+- **`spark-connect` extra installs alongside older zstandard pins** — The `zstandard>=0.25.0` floor is removed from the `spark-connect` extra, so `great-expectations[spark,spark-connect]` resolves under pins such as Apache Airflow 3.0.x constraints (pyspark 4.0.0 with zstandard 0.24.0). Users of `pyspark[connect]` 4.1+ still get zstandard 0.25.0 or newer through pyspark itself. ([#12352](https://github.com/fivetran/great_expectations/pull/12352))
+
+#### Changes
+
+##### Features
+
+- Row conditions can now compare two columns of the same row using `Column`'s comparison operators on pandas, Spark and SQL backends, with the comparison serialized in suites, rendered in Data Docs, and named in metric error messages. ([#12363](https://github.com/fivetran/great_expectations/pull/12363))
+
+##### Bug fixes
+
+- Median, quantile, value-counts, histogram, distinct-values, sample-values, regex-values, table head, column-pair and compound-columns-unique metrics now work on SQL backends when the Expectation or metric has a row condition, instead of emitting a SQLAlchemy 2.0 deprecation warning or failing under SQLAlchemy 2.1. ([#12368](https://github.com/fivetran/great_expectations/pull/12368))
+- `ExpectColumnToExist` now honors `column_index=0`, so a column at a different position correctly fails instead of passing. ([#12360](https://github.com/fivetran/great_expectations/pull/12360))
+- `ExpectColumnDistinctValuesToEqualSet`, `ExpectColumnDistinctValuesToContainSet` and `ExpectColumnDistinctValuesToBeInSet` now work on SQL backends when given a row condition, instead of warning on SQLAlchemy 2.0 and failing on 2.1. ([#12364](https://github.com/fivetran/great_expectations/pull/12364))
+- `import great_expectations` no longer imports the deprecated `sre_constants` and `sre_parse` modules, so it succeeds on Python 3.15 and raises no deprecation warning on Python 3.11 through 3.14. ([#12346](https://github.com/fivetran/great_expectations/pull/12346))
+- `ExpectTableColumnsToMatchSet(column_set=None)` now returns a failed result on SQL backends instead of raising `TypeError`, matching the pandas behavior. ([#12311](https://github.com/fivetran/great_expectations/pull/12311))
+- On SQL backends, `ExpectColumnPairValuesAToBeGreaterThanB`, `ExpectColumnPairValuesToBeInSet`, `ExpectMulticolumnSumToEqual` and `ExpectCompoundColumnsToBeUnique` now count rows containing NULLs as unexpected, matching pandas, and `ExpectMulticolumnSumToEqual`'s `unexpected_index_query` returns those rows. ([#12255](https://github.com/fivetran/great_expectations/pull/12255))
+- `ExpectColumnValuesToBeIncreasing` and `ExpectColumnValuesToBeDecreasing` on pandas no longer mis-evaluate unsigned or very large integer columns, where integer wraparound previously let a descending `uint8` column pass a strictly-increasing check. ([#12340](https://github.com/fivetran/great_expectations/pull/12340))
+- `ExpectColumnQuantileValuesToBeBetween` now returns a plain `bool` for `success`, so printing the result, dumping it to JSON, and running it through a ValidationDefinition or Checkpoint no longer raise `TypeError: Object of type bool is not JSON serializable`. ([#12339](https://github.com/fivetran/great_expectations/pull/12339))
+- `ExpectationSuite.delete_expectation` now deletes the suite's own matching Expectation on a saved suite (so deleting with an equivalent Expectation that has no id works), and leaves the suite exactly as it was if persisting the deletion fails. ([#12320](https://github.com/fivetran/great_expectations/pull/12320))
+- On Spark, Expectations on a column whose name contains a dot now return a full result when `unexpected_index_column_names` is set, instead of an empty failing result; column-pair Expectations on such columns are fixed too. ([#12286](https://github.com/fivetran/great_expectations/pull/12286))
+- The empty-string error raised by `Metric.config` now names the offending parameter instead of printing the literal `{param_name}` placeholder. ([#12332](https://github.com/fivetran/great_expectations/pull/12332))
+- The `spark-connect` extra no longer pins a minimum `zstandard` version, so `great-expectations[spark,spark-connect]` installs alongside older zstandard pins such as those in Apache Airflow 3.0.x constraints. ([#12352](https://github.com/fivetran/great_expectations/pull/12352))
+- `QueryExpectation` now recognizes a `{batch}` placeholder whatever punctuation surrounds it, so queries like `SELECT COUNT(*) FROM {batch};` and tab- or CRLF-formatted queries no longer warn that they are not parameterized for a data asset, while a `{batch}` that appears only inside a comment or string literal now does warn. ([#12244](https://github.com/fivetran/great_expectations/pull/12244))
+- `ExpectColumnValuesToBeOfType` and `ExpectColumnValuesToBeInTypeList` on class-comparing SQL backends now resolve an uppercase SQL type name against SQLAlchemy's generic types when the dialect does not export it (so, for example, `type_="INTEGER"` passes on Oracle), raise a clear error naming the type and dialect for a name that resolves nowhere instead of reporting a silent mismatch, and no longer pass falsely on ClickHouse columns the driver reflects as `NullType`. ([#12228](https://github.com/fivetran/great_expectations/pull/12228))
+
+<details>
+<summary>Maintenance</summary>
+
+- Bumped the docs site's follow-redirects dependency from 1.16.1 to 1.16.2. ([#12355](https://github.com/fivetran/great_expectations/pull/12355))
+- Bumped the docs site's joi dependency from 17.13.8 to 17.13.9. ([#12353](https://github.com/fivetran/great_expectations/pull/12353))
+- Bumped the docs site's zod dependency from 4.3.5 to 4.6.7. ([#12349](https://github.com/fivetran/great_expectations/pull/12349))
+- Bumped the docs site's git-diff dependency from 2.0.6 to 2.0.7. ([#12348](https://github.com/fivetran/great_expectations/pull/12348))
+- Bumped the docs site's postcss-selector-parser dependency from 6.1.2 to 6.1.5, picking up its security fixes. ([#12347](https://github.com/fivetran/great_expectations/pull/12347))
+- Bumped the docs site's fast-uri dependency from 3.1.8 to 3.1.9, picking up its URI parsing security fixes. ([#12345](https://github.com/fivetran/great_expectations/pull/12345))
+- CI now passes on the Ubuntu 26.04 runner image: the SQL Server ODBC driver installs, Spark lanes pin Temurin 17, and the minimum-versions lane pins a numpy release with Python 3.11 wheels. ([#12358](https://github.com/fivetran/great_expectations/pull/12358))
+- Re-enabled the Snowflake marker tests in CI. ([#12357](https://github.com/fivetran/great_expectations/pull/12357))
+- Temporarily disabled the Snowflake marker tests in CI while the Snowflake account was unavailable. ([#12356](https://github.com/fivetran/great_expectations/pull/12356))
+- Removed the unreachable GX Cloud store backend and the cloud-only data-context variables that supported it; a store configuration naming `GXCloudStoreBackend` now fails with `PluginClassNotFoundError` when the store is built. ([#12350](https://github.com/fivetran/great_expectations/pull/12350))
+
+</details>
+
+#### Contributors
+
+Thanks to @anubhavlal07 (first contribution), @luc-pimentel (first contribution), @zerafachris (first contribution), @adimalkar, @feiiiiii5, @Aleksey-Movchanyuk (first contribution), @manojgosavi (first contribution), @alleyxd (first contribution), @MannXo.
+
+### 1.24.1 (2026-10-22)
+
+#### Highlights
+
+- **Oracle and SingleStore support for LIKE-pattern Expectations** — The four LIKE-pattern Expectations (ExpectColumnValuesToMatchLikePattern, ExpectColumnValuesToMatchLikePatternList, ExpectColumnValuesToNotMatchLikePattern, ExpectColumnValuesToNotMatchLikePatternList) now run on Oracle and SingleStore, where they previously raised NotImplementedError. MySQL support now covers every SQLAlchemy MySQL dialect, SingleStore gets the same backslash translation of `escape` that BigQuery and ClickHouse use, and dialects that cannot run LIKE patterns now raise a NotImplementedError with the dialect name rather than failing with an AttributeError. ([#12274](https://github.com/fivetran/great_expectations/pull/12274))
+
+  ```python
+  import great_expectations.expectations as gxe
+
+  batch.validate(
+      gxe.ExpectColumnValuesToMatchLikePattern(
+          column="name",
+          like_pattern="a!_b",
+          escape="!",
+      )
+  )
+  ```
+
+- **The LIKE `escape` character now works on BigQuery and ClickHouse** — BigQuery and ClickHouse have no ESCAPE clause, so the LIKE-pattern Expectations used to refuse an `escape` argument on those dialects. The pattern is now rewritten into the backslash form both engines understand, matching the same rows as `ESCAPE` does on PostgreSQL. A trailing unpaired escape character raises a ValueError before any SQL is sent, and patterns without `escape` are still passed through verbatim. ([#12291](https://github.com/fivetran/great_expectations/pull/12291))
+
+  ```python
+  import great_expectations.expectations as gxe
+
+  # On BigQuery or ClickHouse: matches only the literal value "a_c"
+  batch.validate(
+      gxe.ExpectColumnValuesToMatchLikePattern(
+          column="col",
+          like_pattern="a!_c",
+          escape="!",
+      )
+  )
+  ```
+
+- **Snowflake key-pair authentication works again on snowflake-sqlalchemy 2.x** — Creating an engine for a Snowflake datasource that uses key-pair authentication failed with a TypeError on snowflake-sqlalchemy 2.x. The private key is now handed to the connector through connect_args rather than the connection URL, so key-pair datasources connect again and credential material no longer appears in a URL. A private key supplied directly via connect_args still takes precedence, and password authentication is unchanged. ([#12326](https://github.com/fivetran/great_expectations/pull/12326))
+
+- **Spark S3 assets honor recursive_file_lookup when discovering files** — A Spark S3 asset configured with `recursive_file_lookup=True` now finds objects in subfolders of its `s3_prefix` instead of failing its connection check. `s3_recursive_file_discovery` falls back to the asset's `recursive_file_lookup` when it is not set explicitly, and the test-connection error message reports the effective value. ([#12292](https://github.com/fivetran/great_expectations/pull/12292))
+
+  ```python
+  asset = datasource.add_directory_parquet_asset(
+      name="my_asset",
+      s3_prefix="data/",
+      recursive_file_lookup=True,
+  )
+  ```
+
+- **No more pandas 3.1 deprecation warnings from internal calls** — On pandas 3.1, internal uses of the deprecated `inplace` keyword caused Pandas4Warning deprecation warnings and, in environments that escalate warnings to errors, outright failures in metric resolution and in `Validator.head()`. Those calls now use the reassignment form pandas recommends, with identical results. ([#12335](https://github.com/fivetran/great_expectations/pull/12335))
+
+#### Changes
+
+##### Features
+
+- The LIKE-pattern Expectations now accept an `escape` character on BigQuery and ClickHouse, rewriting the pattern into the backslash form those engines understand instead of refusing it; an unpaired trailing escape raises a ValueError before any SQL is sent. ([#12291](https://github.com/fivetran/great_expectations/pull/12291))
+
+##### Bug fixes
+
+- The four LIKE-pattern Expectations now work on Oracle and SingleStore instead of raising NotImplementedError, recognize every SQLAlchemy MySQL dialect, translate `escape` into SingleStore's backslash form, and raise a NotImplementedError naming the dialect when LIKE patterns are genuinely unsupported. ([#12274](https://github.com/fivetran/great_expectations/pull/12274))
+- An unexpected_rows_query against SQL Server or Oracle no longer corrupts column names that begin with "true" (such as `true_positive`) when the `WHERE true` literal is rewritten, so valid queries no longer fail with a syntax error. ([#12235](https://github.com/fivetran/great_expectations/pull/12235))
+- Spark S3 file and directory assets now derive S3 file discovery from `recursive_file_lookup` when `s3_recursive_file_discovery` is not set, so assets whose files live in subfolders of their prefix connect and discover those files; an explicit `s3_recursive_file_discovery` still takes precedence and the connection error reports the effective value. ([#12292](https://github.com/fivetran/great_expectations/pull/12292))
+- Snowflake key-pair authentication passes `private_key` to the connector through connect_args instead of the connection URL, so engine creation succeeds again on snowflake-sqlalchemy 2.x and the key is kept out of the URL; a key supplied via connect_args still wins. ([#12326](https://github.com/fivetran/great_expectations/pull/12326))
+- ExpectColumnKLDivergenceToBeLessThan now returns a plain Python bool for `success`, so printing a result or serializing it with json.dumps no longer raises "Object of type bool is not JSON serializable". ([#12248](https://github.com/fivetran/great_expectations/pull/12248))
+
+<details>
+<summary>Maintenance</summary>
+
+- Bump the follow-redirects docs dependency from 1.16.0 to 1.16.1. ([#12327](https://github.com/fivetran/great_expectations/pull/12327))
+- Bump the shell-quote docs dependency from 1.9.0 to 1.12.0. ([#12305](https://github.com/fivetran/great_expectations/pull/12305))
+- Replace internal pandas calls that use the `inplace` keyword deprecated in pandas 3.1, so GX no longer emits deprecation warnings or fails metric resolution and `Validator.head()` in environments that turn warnings into errors. ([#12335](https://github.com/fivetran/great_expectations/pull/12335))
+- Bring the modules under great_expectations/expectations/core/ into the type check, with no public signature or behavior changes. ([#12287](https://github.com/fivetran/great_expectations/pull/12287))
+- Filter the google.api_core Python-version FutureWarning by category and module so test collection no longer errors on Python 3.10, and cap pyarrow below 26 in the NumPy 1 minimum-version lanes. ([#12312](https://github.com/fivetran/great_expectations/pull/12312))
+- Remove the notify_on_release CI job, which failed on every tag push and masked real release failures. No user-visible change. ([#12307](https://github.com/fivetran/great_expectations/pull/12307))
+
+</details>
+
+#### Contributors
+
+Thanks to @KoksalBerkay (first contribution), @feiiiiii5, @LuisFigueroaG (first contribution), @nanjeshramesh.
+
+### 1.24.0 (2026-10-07)
+
+Compatibility: Python `<3.14,>=3.10` → `<3.15,>=3.10`; `numpy` added (`python_version >= "3.14"`); `pandas` added (`python_version >= "3.14"`); `pydantic` added (`python_version >= "3.14"`)
+
+#### Highlights
+
+- **Python 3.14 support** — Great Expectations now installs and runs on Python 3.14, and the supported range is Python 3.10 through 3.14. On Python 3.14 installs resolve numpy 2.3.2 or later, pandas 2.3.3 or later, and pydantic 2.13.0 or later. The `clickhouse` and `teradata` extras are not supported on 3.14, and Python 3.15 and later still require `GX_PYTHON_EXPERIMENTAL`. ([#12280](https://github.com/fivetran/great_expectations/pull/12280))
+
+  ```python
+  pip install great_expectations  # now works on Python 3.14
+  ```
+
+- **New Expectation: ExpectColumnTypeToBe** — A schema-level Expectation that checks a column's declared type, separate from the row-level `ExpectColumnValuesToBeOfType`. It works on pandas, SQLAlchemy and Spark, returns only `observed_value` in its result, and reports `success=False` with `observed_value=None` for a missing column. Note that pandas 3 infers different default dtypes than pandas 2 for string and datetime columns, so re-check `type_` when upgrading pandas. ([#12186](https://github.com/fivetran/great_expectations/pull/12186))
+
+  ```python
+  import great_expectations.expectations as gxe
+
+  batch.validate(gxe.ExpectColumnTypeToBe(column="order_id", type_="int64"))
+  ```
+
+- **Escape character for the LIKE pattern Expectations** — The four LIKE pattern Expectations accept an optional single-character `escape`, which emits an `ESCAPE` clause so `_` and `%` can be matched literally and identically across backends. Omitting it produces exactly the SQL generated before. BigQuery and ClickHouse raise a clear error naming the dialect, because neither supports a usable ESCAPE clause; escape wildcards with a backslash inside the pattern there instead. Both renderers now disclose the escape character. ([#12154](https://github.com/fivetran/great_expectations/pull/12154))
+
+  ```python
+  import great_expectations.expectations as gxe
+
+  gxe.ExpectColumnValuesToMatchLikePattern(column="c", like_pattern="a!_b", escape="!")
+  ```
+
+- **Objects now resolve through the Data Context that owns them** — With more than one Data Context in a process, expectation suites, validation definitions, checkpoints, batch definitions, the validator and a checkpoint's actions now read, write and run against the context they came from rather than whichever context happens to be current. Data Docs are built into the owning context's site, `${VARIABLE}` references in Slack, Teams and Email settings resolve from the owning context's configuration, and a "not found" error for an object that belongs to no context now names the context the lookup consulted. An object that belongs to no context still resolves through the current one. ([#12297](https://github.com/fivetran/great_expectations/pull/12297), [#12298](https://github.com/fivetran/great_expectations/pull/12298), [#12302](https://github.com/fivetran/great_expectations/pull/12302), [#12303](https://github.com/fivetran/great_expectations/pull/12303))
+
+  ```python
+  c1 = gx.get_context(mode="ephemeral")
+  suite = c1.suites.add(gx.ExpectationSuite(name="my_suite"))
+  c2 = gx.get_context(mode="ephemeral")  # c2 is now current
+  suite.add_expectation(...)  # still lands in c1
+  ```
+
+- **Database URLs are masked without being mangled** — `PasswordMasker.mask_db_url` keeps every part of a database URL except the secrets: query strings, fragments, IPv6 brackets and empty authorities survive, absent usernames and hosts are no longer printed as `None`, and passwords containing `/`, `?` or `#` no longer raise. Credentials passed as query parameters (`password=`, `odbc_connect=`, `private_key_file_pwd=`) are now masked on both code paths, with an allowlist of safe-to-display parameter names, and any value that is not a `<scheme>://...` URL is masked whole. ([#12242](https://github.com/fivetran/great_expectations/pull/12242))
+
+- **Column names with spaces, hyphens, dots or keywords work in row conditions** — On pandas and on Spark, a `row_condition` referring to a column whose name is not a bare identifier is now escaped before it reaches the query engine, so names such as `"Total Amount"`, `"a.b"`, `"x-y"`, `"from"` and `"Incident Number"` filter the rows they name instead of raising a syntax error or silently validating the wrong rows. ([#12238](https://github.com/fivetran/great_expectations/pull/12238), [#12285](https://github.com/fivetran/great_expectations/pull/12285))
+
+  ```python
+  gxe.ExpectColumnValuesToNotBeNull(
+      column="status",
+      row_condition=Column("Total Amount") > 15,
+  )
+  ```
+
+#### Changes
+
+##### Features
+
+- The four LIKE pattern Expectations accept an optional single-character `escape` that emits an `ESCAPE` clause so `_` and `%` can be matched literally and portably; BigQuery and ClickHouse raise a clear error naming the dialect, and omitting `escape` produces exactly the SQL generated before. ([#12154](https://github.com/fivetran/great_expectations/pull/12154))
+- Added `ExpectColumnTypeToBe`, a batch-level Expectation that checks a column's declared type on pandas, SQLAlchemy and Spark, reporting only `observed_value` and returning `success=False` with `observed_value=None` for a missing column. ([#12186](https://github.com/fivetran/great_expectations/pull/12186))
+- Added support for Python 3.14: the supported range is now 3.10 to 3.14 with dependency floors for numpy, pandas and pydantic on 3.14, and four comparison fixes also change behavior on 3.10 to 3.13 — `CaseInsensitiveString` no longer compares equal to arbitrary non-string objects, `ExceptionInfo` inequality defers to the other operand, `ExpectationConfiguration.isEquivalentTo` returns `False` for non-configurations, and `ExpectationValidationResult` equality no longer raises when its expectation config is a plain dict. The `clickhouse` and `teradata` extras are not supported on 3.14. ([#12280](https://github.com/fivetran/great_expectations/pull/12280))
+
+##### Bug fixes
+
+- On Spark, column names that are not bare SQL identifiers are quoted in generated filter strings, so a hyphenated name such as `id-n` no longer silently validates the wrong rows and a spaced name such as `Incident Number` no longer raises a parse error. ([#12285](https://github.com/fivetran/great_expectations/pull/12285))
+- A checkpoint's actions now run against the Data Context that owns the checkpoint: Data Docs are built into that context's site, Data Docs URLs are looked up there, and `${VARIABLE}` references in Slack, Teams and Email settings resolve from its configuration. An action run directly, outside a checkpoint, still resolves through the current context. ([#12303](https://github.com/fivetran/great_expectations/pull/12303))
+- Validation definitions, checkpoints, batch definitions and the validator now run, save and check freshness against the Data Context that owns them, so with two contexts in one process an object no longer reports "has changed since it has last been saved", writes results to the wrong project, or validates another context's data source of the same name. ([#12302](https://github.com/fivetran/great_expectations/pull/12302))
+- Masked database URLs keep their query string, fragment, IPv6 brackets and empty authority, no longer invent `None` usernames or hosts, no longer raise on passwords containing `/`, `?` or `#`, and now mask credentials passed as query parameters on both masking paths; values that are not URLs are masked whole. ([#12242](https://github.com/fivetran/great_expectations/pull/12242))
+- An Expectation Suite obtained from a Data Context now reads and writes through that context, so `add_expectation`, `delete_expectation` and `save` change the context the suite came from even while another is current, and `suites.add_or_update` of an existing name writes to the context whose factory was called. ([#12298](https://github.com/fivetran/great_expectations/pull/12298))
+- A "not found" error for an expectation suite, validation definition, checkpoint or batch definition that belongs to no Data Context now names the context the lookup consulted, and the batch definition miss message no longer nests a whole sentence inside the name. ([#12297](https://github.com/fivetran/great_expectations/pull/12297))
+- SQLite engines that GX creates now close their pooled database connections once the engine is collected, so on Python 3.13 and later users no longer see `ResourceWarning: unclosed database` from a GX SQL datasource or execution engine going out of scope. ([#12301](https://github.com/fivetran/great_expectations/pull/12301))
+- A `row_condition` may now contain single quotes, so conditions such as `col == 'value'` are accepted instead of raising an invalid-configuration error; the newline restriction is unchanged. ([#12258](https://github.com/fivetran/great_expectations/pull/12258))
+- `ExpectColumnValuesToBeInSet` on SQL backends ignores `None` entries in `value_set`, so values outside the set are flagged as unexpected instead of every row passing, matching pandas behavior; the unexpected-index query no longer renders a NULL literal. ([#12277](https://github.com/fivetran/great_expectations/pull/12277))
+- `ExpectColumnValuesToBeIncreasing` and `ExpectColumnValuesToBeDecreasing` on pandas now compare a datetime column's differences against a zero of the matching dtype, so a correctly ordered datetime column succeeds instead of reporting every row as unexpected. ([#12270](https://github.com/fivetran/great_expectations/pull/12270))
+- `column.standard_deviation` and `ExpectColumnStdevToBeBetween` now work on a SQLite database added with `add_sql`, returning the sample standard deviation instead of raising `no such function: stddev_samp`; `add_sqlite` behavior is unchanged. ([#12212](https://github.com/fivetran/great_expectations/pull/12212))
+- The `unexpected_index_query` produced for Spark results is now a valid Python expression with the condition rendered as a quoted SQL string, so it parses and evaluates, including for in-set and regex conditions; where Spark cannot resolve the condition the quoted display string is used as a fallback. ([#12220](https://github.com/fivetran/great_expectations/pull/12220))
+- On pandas, a `row_condition` referring to a column whose name is not a valid Python identifier — a space, dot or hyphen in the name, or a Python keyword — is now escaped with backticks, so the condition filters the intended rows instead of producing a syntax error reported as a failed validation. ([#12238](https://github.com/fivetran/great_expectations/pull/12238))
+- A query-metric or `UnexpectedRowsExpectation` query containing a literal brace — a JSON or array literal, a regex quantifier, or a LIKE pattern — now reports an error that quotes the query and explains that braces must be doubled, instead of a bare `KeyError` or `ValueError` from string formatting. ([#12236](https://github.com/fivetran/great_expectations/pull/12236))
+
+<details>
+<summary>Maintenance</summary>
+
+- Bumped the docs site's proxy-addr dependency from 2.0.7 to 2.0.8. ([#12296](https://github.com/fivetran/great_expectations/pull/12296))
+- Bumped the docs site's source-map-js dependency from 1.2.1 to 1.2.2. ([#12295](https://github.com/fivetran/great_expectations/pull/12295))
+- Bumped the docs site's joi dependency from 17.13.7 to 17.13.8. ([#12294](https://github.com/fivetran/great_expectations/pull/12294))
+- Bumped the docs site's compression dependency from 1.8.1 to 1.8.2. ([#12293](https://github.com/fivetran/great_expectations/pull/12293))
+- Bumped the docs site's dompurify dependency from 3.4.13 to 3.4.16. ([#12284](https://github.com/fivetran/great_expectations/pull/12284))
+- Bumped the docs site's fast-uri dependency from 3.1.7 to 3.1.8. ([#12282](https://github.com/fivetran/great_expectations/pull/12282))
+- Bumped the docs site's brace-expansion dependency from 1.1.18 to 1.1.21. ([#12281](https://github.com/fivetran/great_expectations/pull/12281))
+- Brought the `tests/datasource` suite under the type checker by removing its mypy exclusions and fixing the reported type errors. ([#12259](https://github.com/fivetran/great_expectations/pull/12259))
+- Brought the Data Docs and Slack renderer modules under the type checker and fixed the defects it exposed: a content-block renderer now renders no content for a failed or unrenderable validation result instead of raising, the Data Docs index skips a result the context cannot find with its existing warning, and a Data Docs site configured with `cloud_mode` or `ge_cloud_mode` now raises the GX Cloud shutdown error. ([#12256](https://github.com/fivetran/great_expectations/pull/12256))
+- Added explicit `@override` decorators to the expectation-core and renderer methods mypy's explicit-override check reported, with no behavioral change. ([#12193](https://github.com/fivetran/great_expectations/pull/12193))
+- CI now defines the supported Python versions once and derives every job's interpreter matrix from that single list, with no change to which interpreters run. ([#12278](https://github.com/fivetran/great_expectations/pull/12278))
+- The CLA status check retries a transient failure from the contributor-handle endpoint up to five times before giving up, so a signed contributor's pull request no longer loses its CLA gate to an intermittent blip; the check still fails closed when every attempt fails. ([#12275](https://github.com/fivetran/great_expectations/pull/12275))
+
+</details>
+
+#### Contributors
+
+Thanks to @DhanushPillay (first contribution), @feiiiiii5, @iamdpsingh (first contribution), @ptimizeroracle, @Rodrigo-Palma (first contribution), @kamalesh404 (first contribution), @umanggarg754 (first contribution), @Star-cloud626, @krisnaparahita (first contribution), @LucasLeao18 (first contribution).
+
 ### 1.23.2 (2026-09-25)
 
 Compatibility: `sqlalchemy` now `<2.1` (extras `snowflake`, `databricks`)

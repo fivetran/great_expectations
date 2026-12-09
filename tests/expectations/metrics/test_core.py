@@ -2173,6 +2173,40 @@ def test_map_column_values_increasing_pd():
     assert metrics[unexpected_rows_metric.id]["a"].index == pd.Index([4], dtype="int64")
 
 
+@pytest.mark.big
+def test_map_column_values_increasing_pd_unsigned_integer():
+    # ``Series.diff()`` wraps around for unsigned integer dtypes, so 2 - 3 on
+    # uint8 is 255 and a descending column looked strictly increasing.
+    engine = build_pandas_engine(pd.DataFrame({"a": pd.Series([3, 2, 1], dtype="uint8")}))
+
+    metrics: Dict[MetricConfigurationID, MetricValue] = {}
+    table_columns_metric, results = get_table_columns_metric(execution_engine=engine)
+    metrics.update(results)
+
+    condition_metric = MetricConfiguration(
+        metric_name=f"column_values.increasing.{MetricPartialFunctionTypeSuffixes.CONDITION.value}",
+        metric_domain_kwargs={"column": "a"},
+        metric_value_kwargs={"strictly": True},
+    )
+    condition_metric.metric_dependencies = {"table.columns": table_columns_metric}
+    metrics.update(engine.resolve_metrics(metrics_to_resolve=(condition_metric,), metrics=metrics))
+
+    unexpected_count_metric = MetricConfiguration(
+        metric_name=f"column_values.increasing.{SummarizationMetricNameSuffixes.UNEXPECTED_COUNT.value}",
+        metric_domain_kwargs={"column": "a"},
+        metric_value_kwargs=None,
+    )
+    unexpected_count_metric.metric_dependencies = {
+        "unexpected_condition": condition_metric,
+        "table.columns": table_columns_metric,
+    }
+    metrics.update(
+        engine.resolve_metrics(metrics_to_resolve=(unexpected_count_metric,), metrics=metrics)
+    )
+
+    assert metrics[unexpected_count_metric.id] == 2
+
+
 @pytest.mark.spark
 def test_map_column_values_increasing_spark(spark_session):
     engine: SparkDFExecutionEngine = build_spark_engine(
@@ -3617,7 +3651,9 @@ def test_map_column_pairs_equal_metric_pd():  # noqa: PLR0915 # FIXME CoP
         )
     )
     assert len(metrics[unexpected_rows_metric.id].columns) == 4
-    pd.testing.assert_index_equal(metrics[unexpected_rows_metric.id].index, pd.Index([0, 1, 3]))
+    pd.testing.assert_index_equal(
+        metrics[unexpected_rows_metric.id].index, pd.Index([0, 1, 3]), exact="equiv"
+    )
 
     unexpected_values_metric = MetricConfiguration(
         metric_name=unexpected_values_metric_name,
@@ -5618,7 +5654,9 @@ def test_map_multicolumn_sum_equal_pd():  # noqa: PLR0915 # FIXME CoP
         pd.DataFrame(data={"a": [2], "b": [3], "c": [1], "d": [9]}, index=[2])
     )
     assert len(metrics[unexpected_rows_metric.id].columns) == 4
-    pd.testing.assert_index_equal(metrics[unexpected_rows_metric.id].index, pd.Index([2]))
+    pd.testing.assert_index_equal(
+        metrics[unexpected_rows_metric.id].index, pd.Index([2]), exact="equiv"
+    )
 
     unexpected_values_metric = MetricConfiguration(
         metric_name=unexpected_values_metric_name,
@@ -6280,7 +6318,9 @@ def test_map_compound_columns_unique_pd():  # noqa: PLR0915 # FIXME CoP
         pd.DataFrame(data={"a": [1, 1], "b": [2, 3], "c": [2, 2]}, index=[1, 2])
     )
     assert len(metrics[unexpected_rows_metric.id].columns) == 3
-    pd.testing.assert_index_equal(metrics[unexpected_rows_metric.id].index, pd.Index([1, 2]))
+    pd.testing.assert_index_equal(
+        metrics[unexpected_rows_metric.id].index, pd.Index([1, 2]), exact="equiv"
+    )
 
     unexpected_values_metric = MetricConfiguration(
         metric_name=unexpected_values_metric_name,
@@ -6833,7 +6873,9 @@ def test_map_select_column_values_unique_within_record_pd():  # noqa: PLR0915 # 
         )
     )
     assert len(metrics[unexpected_rows_metric.id].columns) == 3
-    pd.testing.assert_index_equal(metrics[unexpected_rows_metric.id].index, pd.Index([0, 4, 6]))
+    pd.testing.assert_index_equal(
+        metrics[unexpected_rows_metric.id].index, pd.Index([0, 4, 6]), exact="equiv"
+    )
 
     unexpected_values_metric = MetricConfiguration(
         metric_name=unexpected_values_metric_name,
@@ -6937,7 +6979,9 @@ def test_map_select_column_values_unique_within_record_pd():  # noqa: PLR0915 # 
         pd.DataFrame(data={"a": [1.0, 4.0], "b": [1.0, 4.0], "c": [2.0, 4.0]}, index=[0, 4])
     )
     assert len(metrics[unexpected_rows_metric.id].columns) == 3
-    pd.testing.assert_index_equal(metrics[unexpected_rows_metric.id].index, pd.Index([0, 4]))
+    pd.testing.assert_index_equal(
+        metrics[unexpected_rows_metric.id].index, pd.Index([0, 4]), exact="equiv"
+    )
 
     unexpected_values_metric = MetricConfiguration(
         metric_name=unexpected_values_metric_name,
