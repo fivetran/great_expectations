@@ -32,25 +32,16 @@ class ExasolDatasourceTestConfig(SqlDatasourceTestConfig):
         execution_engine=ExecutionEngineKind.SQL,
         fluent_types=frozenset({"sql"}),
         ci_lane=CiLaneRef(workflow_job="marker-tests", marker_token="exasol"),
-        # Unlike Oracle (where a schema is a user), SingleStore, and ClickHouse, Exasol has
-        # first-class schemas: `CREATE SCHEMA` and `DROP SCHEMA` are plain supported DDL, so the
-        # shared setup's schema isolation works here as it does for PostgreSQL. Teardown drops
-        # every table before the schema, which is what keeps the bare `DROP SCHEMA` (no CASCADE)
-        # valid. Exasol folds unquoted identifiers to upper case, and the harness's generated
-        # schema and table names are all lower case with legal characters, so SQLAlchemy renders
-        # them unquoted and both the DDL and the later queries fold to the same upper-case name.
+        # Exasol has first-class schemas, so the shared schema isolation applies. Teardown
+        # drops tables before the schema, keeping the bare `DROP SCHEMA` valid. Identifiers
+        # fold to upper case, and the generated names are legal unquoted, so both agree.
         uses_schema=True,
-        # No transaction_mode override: Exasol has real transactions and the driver commits
-        # explicitly, so the shared default (explicit commit) already matches its behavior.
+        # Exasol has real transactions and the driver commits explicitly, matching the
+        # shared default.
         column_type_overrides={
-            # Exasol's VARCHAR requires a length -- it is declared with a `max length` create
-            # parameter, and a bare one is rejected at parse time with
-            # `syntax error, unexpected ')', expecting '('`. MySQL, SingleStore, and Oracle
-            # declare the same override for the same reason.
+            # Exasol's VARCHAR requires a length; a bare one is a parse error.
             str: sqltypes.VARCHAR(255),
-            # Exasol has no DATETIME type at all; it is absent from the server's own type list,
-            # and naming it fails with `syntax error, unexpected IDENTIFIER_PART_`. TIMESTAMP is
-            # the type this dialect actually has.
+            # Exasol has no DATETIME type; TIMESTAMP is the one it declares.
             datetime: sqltypes.TIMESTAMP,
             pd.Timestamp: sqltypes.TIMESTAMP,
         },
@@ -80,23 +71,19 @@ class ExasolDatasourceTestConfig(SqlDatasourceTestConfig):
 
 
 class ExasolBatchTestSetup(SQLBatchTestSetup[ExasolDatasourceTestConfig]):
-    # `exa+websocket` names the pure-Python WebSocket driver chain (sqlalchemy-exasol ->
-    # pyexasol -> websocket-client), which is what this lane's requirements file installs; there
-    # is no ODBC path. Port 8563 is Exasol's default and the port the compose file publishes.
-    # `sys`/`exasol` are the image's built-in credentials, so no CI secret is needed.
+    # `exa+websocket` is the pure-Python driver chain this lane installs; there is no ODBC
+    # path. `sys`/`exasol` are the image's built-in credentials, so no CI secret is needed.
     _BASE_CONNECTION_STRING = "exa+websocket://sys:exasol@127.0.0.1:8563"
 
-    # Exasol requires TLS, and the container generates a self-signed certificate at start. Its
-    # fingerprint is therefore not knowable when this constant is written, which rules out the
-    # `FINGERPRINT` route a fixed connection string would otherwise use; disabling verification
-    # is what a throwaway local container can express instead.
+    # Exasol requires TLS, and the container generates a self-signed certificate at start,
+    # so its fingerprint is unknowable here; disabling verification suits a throwaway local
+    # container.
     _SSL_QUERY = "SSLCertificate=SSL_VERIFY_NONE"
 
     @override
     def build_connection_string(self, schema: str | None = None) -> str:
         # This dialect takes the schema to open as the URL's path segment, so a schema-targeting
-        # string is the base string plus that path -- the shape this repo's earlier Exasol
-        # connection helper also used.
+        # string is the base string plus that path.
         path = f"/{schema}" if schema else ""
         return f"{self._BASE_CONNECTION_STRING}{path}?{self._SSL_QUERY}"
 

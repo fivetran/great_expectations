@@ -28,13 +28,11 @@ REGEX_CAPABLE_SQL_DATA_SOURCES = [
     for datasource in SQL_DATA_SOURCES
     if not isinstance(datasource, SQLServerDatasourceTestConfig)
 ] + [
-    # Exasol is the exception to that derivation. It is a curated-tier backend -- it declares
-    # SupportTier.CURATED_SQL and SupportTier.FLUENT_API, not SupportTier.CANONICAL_EXPECTATIONS
-    # -- so the shared-parameterization criterion SQL_DATA_SOURCES derives from excludes it by
-    # declaration. It is hand-added rather than granted that tier, which would enrol Exasol in
-    # every module reading the shared lists: a far wider decision than regex. Without this entry
-    # these two metrics would never exercise Exasol's regex support, which is the only automated
-    # coverage of the aggregate providers' live dialect fallback against a real server.
+    # Exasol is hand-added: it is curated-tier, not CANONICAL_EXPECTATIONS, so the shared
+    # criterion excludes it, and granting that tier would enrol it in every module reading the
+    # shared lists. Without this entry these metrics never exercise Exasol's regex. These two
+    # modules are also the only live-server coverage of the aggregate providers' live-dialect
+    # fallback.
     ExasolDatasourceTestConfig(),
 ]
 

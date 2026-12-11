@@ -119,14 +119,10 @@ class TestSetupIntegration:
     def test_exasol_is_not_a_published_extra(self):
         """Exasol's driver is installed for the curated lane, not offered to users.
 
-        `get_extras_require` derives the extras map by globbing `reqs/`, so
-        `requirements-dev-exasol.txt` — which exists so the curated Exasol test lane
-        can install a driver — is on its own enough to publish
-        `pip install 'great_expectations[exasol]'`. Publishing that install path and
-        adding its row to the SQL dialect installation-commands table are one
-        user-facing change, and the follow-up PR makes them together; until then the
-        key is held in `ignore_keys`, and this is what keeps the hold from being
-        reverted by accident.
+        `get_extras_require` derives extras by globbing `reqs/`, so the dev requirements file
+        alone would publish the extra. Publishing it and adding its install-table row are one
+        user-facing change; until it lands the key is held in `ignore_keys`, and this test
+        keeps that hold from being reverted.
         """
         original_cwd = Path.cwd()
         try:

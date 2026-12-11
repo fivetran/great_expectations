@@ -1,38 +1,9 @@
 """A regex metric that cannot compile for the active dialect must say so.
 
-Six ``_sqlalchemy`` implementations share one fallback: when
-``get_dialect_regex_expression`` has no branch for the active dialect it returns
-``None`` and the metric raises ``NotImplementedError``. The message that exception
-carries is the only statement of the cause that reaches
-``ExpectationValidationResult.exception_info`` -- a bare ``raise`` records an empty
-``exception_message``, which is indistinguishable from a regex that simply matched
-nothing.
-
-These tests pin the message at each of the six raise sites. The end-to-end
-propagation of that message through the validation machinery is covered against a
-live SQL Server in
-``tests/integration/data_sources_and_expectations/expectations/test_expect_column_values_to_match_regex.py``.
-
-Those six sites are reachable from two dialect shapes, and both must behave alike.
-``SqlAlchemyExecutionEngine`` resolves a dialect *module* for most backends, but leaves
-``dialect_module`` as ``None`` for five of them (``awsathena``, ``exasol``, ``hive``,
-``vertica``, and the ``other`` fallback), whose
-callers hand the helper the live dialect *instance* instead. The message builder reads
-``name`` off either shape, so both must yield the same named ``NotImplementedError``.
-``StubSqlAlchemyExecutionEngine`` covers the module shape;
-``ModuleLessStubSqlAlchemyExecutionEngine`` covers the instance shape. The latter's
-cases are the regression guard for the two aggregate providers' former
-``assert _dialect is not None``, which turned every module-less dialect into a bare
-``AssertionError`` before any message could be built.
-
-The instance shape has a positive half too. For Exasol the helper *does* have a branch,
-so a module-less engine must build a query rather than raise at all:
-``test_module_less_exasol_dialect_reaches_the_regex_branch`` pins the ``WHERE`` clause
-the two aggregate providers emit for it. That pins a rendering only. Whether the server
-reads the predicate as the substring search the metric contract requires is pinned by
-the live-backend cases in
-``tests/integration/metrics/column/test_values_match_regex_values.py`` and its
-not-match twin.
+``get_dialect_regex_expression`` returns ``None`` for an unsupported dialect and the metric
+raises ``NotImplementedError``; a bare ``raise`` would leave ``exception_message`` empty,
+indistinguishable from a regex that matched nothing. The sites are reached with a dialect
+module and with a live dialect instance, and both must yield the same named message.
 """
 
 from types import SimpleNamespace
@@ -105,16 +76,10 @@ class NamedDialectStub:
 
 
 class ModuleLessStubSqlAlchemyExecutionEngine:
-    """The engine shape a module-less backend presents to the aggregate metrics.
-
-    `dialect_module` is None, as it is left unset for Exasol and four other backends, and
-    the live dialect instance is offered on `dialect` instead.
-    Deliberately not a subclass of `StubSqlAlchemyExecutionEngine`: that stub sets
-    `dialect_module`, so it never met the assertion this pair of stubs exists to pin, and
-    it must keep proving the module path unchanged.
-
-    `execute_query` records what it was handed rather than running it, so a test can
-    assert on the query a provider built once it gets past dialect resolution.
+    """The engine shape a module-less backend presents: `dialect_module` None, the live
+    dialect instance on `dialect`, and `execute_query` recording what it is handed rather
+    than running it. Deliberately not a `StubSqlAlchemyExecutionEngine` subclass, whose
+    `dialect_module` is set and so never met the assertion this stub pins.
     """
 
     dialect_module = None
@@ -235,24 +200,9 @@ def test_regex_metric_names_the_unsupported_dialect(call_metric: Callable[[], No
 def test_module_less_exasol_dialect_reaches_the_regex_branch(
     metric_cls: Any, expected_where: str
 ) -> None:
-    """The positive half of the module-less path: Exasol has a branch, so nothing raises.
-
-    Exasol is the only dialect that is both module-less and owns a branch in
-    `get_dialect_regex_expression`; the other four module-less backends have none, and the
-    other twelve branches belong to backends the engine resolves a module for. So for
-    Exasol alone the former `assert _dialect is not None` cost the capability rather than
-    only the diagnostic that the cases above pin.
-
-    Merely completing proves the fix: an `AssertionError` from the old line 33 or a
-    `NotImplementedError` from the raise site would surface here as a failure. What is
-    asserted is the query the provider went on to build -- and the two providers differ
-    only here, the not-match one wrapping the same expression in `sa.not_()`.
-
-    This pins a rendering. It says nothing about how the server reads the predicate, since
-    a whole-string and a substring reading compile to identical text; that is settled by
-    `test_partial_match_characters[exasol]` in
-    `tests/integration/metrics/column/test_values_match_regex_values.py` and its not-match
-    twin, which run these providers against a live container.
+    """Exasol has a regex branch but resolves no dialect module, so a module-less engine
+    must build a query rather than raise. This pins that rendering only; whether the server
+    reads the predicate as a substring search is settled by the live-backend cases.
     """
     execution_engine = _call_module_less_aggregate_metric(
         metric_cls, NamedDialectStub("exasol"), "test"

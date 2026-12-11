@@ -56,11 +56,8 @@ DATA = pd.DataFrame(
     }
 )
 
-# Kept out of DATA on purpose. `test_basic_success` and the other shared cases run over DATA for
-# six other backends, and the two cases below assert an answer that is specific to Exasol's regex
-# engine -- newline handling in a regex predicate is legitimately dialect-specific (POSIX regex on
-# PostgreSQL and Redshift lets `.` cross a newline by default, MySQL 8's ICU engine does not), so
-# these values and cases stay on their own.
+# Kept out of DATA: newline handling is dialect-specific, and the shared cases run over
+# six other backends.
 NEWLINE_STRINGS = "newline_strings"
 
 NEWLINE_DATA = pd.DataFrame({NEWLINE_STRINGS: ["a\nb", "a\rb", "axb"]})
@@ -311,29 +308,12 @@ def test_unsupported_dialect_states_the_reason(batch_for_datasource: Batch) -> N
     data=NEWLINE_DATA,
 )
 def test_exasol_caller_dot_does_not_cross_a_newline(batch_for_datasource: Batch) -> None:
-    """The caller's own `.` must mean on Exasol what it means to `re.search`.
+    """The caller's own `.` must match what `re.search` matches on Exasol.
 
-    Exasol's `REGEXP_LIKE` is a whole-string predicate, so the Exasol branch of
-    `get_dialect_regex_expression` wraps the caller's pattern in `.*` on both sides to make
-    it the substring search the metric contracts for. Those added wildcards need DOTALL --
-    and the modifier that grants it must reach *only* them, which is why the branch emits the
-    scoped `(?s:.*)` behind a `(*LF)` newline verb rather than a leading global `(?s)`.
-
-    Asserted against `ResultFormat.COMPLETE` rather than `result.success` because the exact
-    `unexpected_list` separates all three candidate wrappings at once, over the values
-    `["a\\nb", "a\\rb", "axb"]` with `regex="a.b"`:
-
-    - `(*LF)(?s:.*)(?:a.b)(?s:.*)` -- correct, `["a\\nb"]`, which is what `re.search` says.
-    - `(?s).*(?:a.b).*` -- a *global* `(?s)`, which runs to the end of the pattern and so
-      redefines the caller's `.` too. Gives `[]`: every value matches and the expectation
-      wrongly succeeds. This is the defect the review comment on the branch caught.
-    - `(?s:.*)(?:a.b)(?s:.*)` -- scoped but without `(*LF)`. Gives `["a\\nb", "a\\rb"]`:
-      Exasol defaults to PCRE's `ANY` newline convention, so the caller's `.` also refuses to
-      cross `\\r`, which `re.search` accepts. Scoping alone is a net regression, not a partial
-      fix, which is why `(*LF)` is part of the same change.
-
-    `test_exasol_added_wildcards_still_cross_a_newline` is the other half: this case alone
-    would also be satisfied by deleting the modifier altogether, which is the wrong fix.
+    `REGEXP_LIKE` is a whole-string predicate, so the branch wraps the pattern in `.*` to
+    make it a substring search; those wildcards need DOTALL, but only they may get it.
+    `unexpected_list` beyond `["a\\nb"]` (an extra `a\\rb`) means the `(*LF)` verb is missing,
+    and `[]` means a global `(?s)` reached the caller's `.`.
     """
     expectation = gxe.ExpectColumnValuesToMatchRegex(column=NEWLINE_STRINGS, regex="a.b")
 
@@ -353,16 +333,10 @@ def test_exasol_caller_dot_does_not_cross_a_newline(batch_for_datasource: Batch)
     data=NEWLINE_DATA,
 )
 def test_exasol_added_wildcards_still_cross_a_newline(batch_for_datasource: Batch) -> None:
-    """The wildcards the Exasol branch adds must keep crossing a newline.
+    """The wildcards the branch adds must keep crossing a newline.
 
-    This is the guard against answering the scoping problem by deleting the modifier instead
-    of scoping it. With the branch emitting `.*(?:b).*` -- no modifier at all -- the added
-    wildcards stop crossing a newline, so `a\\nb` and `a\\rb` are judged unmatched and this
-    case fails, even though `re.search("b")` matches all three values.
-
-    Without this case, `test_exasol_caller_dot_does_not_cross_a_newline` would be satisfied by
-    that wrong fix too: dropping the modifier also stops the caller's `.` crossing `\\n`. The
-    two cases together admit only the scoped form.
+    This is the guard against deleting the DOTALL modifier instead of scoping it: without
+    it, the added `.*` stops crossing a newline, so values `re.search("b")` matches fail here.
     """
     expectation = gxe.ExpectColumnValuesToMatchRegex(column=NEWLINE_STRINGS, regex="b")
 
@@ -382,8 +356,8 @@ def test_exasol_added_wildcards_still_cross_a_newline(batch_for_datasource: Batc
 def test_exasol_verbose_pattern_trailing_comment(batch_for_datasource: Batch) -> None:
     """A verbose-mode pattern ending in a `#` comment must reach the server balanced.
 
-    The comment runs to the end of the pattern, which is past the `)` the Exasol branch wraps
-    the caller's pattern in; terminated, every value here matches, as `re.search` says.
+    The comment otherwise runs past the `)` that closes the wrapping's group; terminated,
+    every value here matches, as `re.search` says.
     """
     expectation = gxe.ExpectColumnValuesToMatchRegex(
         column=VERBOSE_STRINGS, regex="(?x) abc  # three letters"

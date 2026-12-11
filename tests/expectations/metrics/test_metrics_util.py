@@ -1786,45 +1786,11 @@ def test_get_dialect_regex_expression_resolves_oracle_regex_list_not_match_famil
 def test_get_dialect_regex_expression_renders_exasol_native_predicate(
     positive: bool, expected_sql: str, verbatim_sql: str
 ) -> None:
-    """`get_dialect_regex_expression`'s chain has an Exasol entry, detected by the
-    dialect instance's `name` rather than by `issubclass` or `hasattr`: the execution
-    engine sets no dialect module for Exasol, so every caller hands the helper the
-    live dialect instance (an `EXADialect_websocket`, whose `name` is `"exasol"`),
-    and there is no Exasol class in core to test against. The stub carries only that
-    attribute, which is exactly what the instance offers the chain.
+    """Pin the literal the Exasol branch emits and its `[NOT] REGEXP_LIKE` operator tokens.
 
-    Exasol's `REGEXP_LIKE` is an infix predicate (`<expr> [NOT] REGEXP_LIKE
-    <pattern>`); the function form is a parse error on the server. So the branch
-    renders the MySQL `custom_op` shape with Exasol's operator tokens.
-
-    The pattern is wrapped, not passed through: `REGEXP_LIKE` is a whole-string match on
-    this dialect and the metric's contract is a substring search, so the branch emits
-    `(*LF)(?s:.*)(?:<regex>)(?s:.*)`. **This test cannot prove that semantics.** The
-    rendered text is byte-identical whichever way the server reads the predicate, so a
-    compile-only assertion is blind to the difference -- which is precisely why the
-    original branch shipped with the wrong reading and two green unit tests. What it can do
-    is pin the literal and fail if the pattern is ever handed over verbatim again, which is
-    what the `verbatim_sql` assertion below is for.
-
-    A compile-only assertion is equally blind to whether the DOTALL modifier is *scoped*.
-    A global `(?s)`, the scoped `(?s:...)` above, and no modifier at all each render as a
-    valid quoted literal, so this test would stay green while the caller's own `.` silently
-    changed meaning -- which is what a global `(?s)` does to it, and what the review comment
-    on the branch caught. The same goes for `(*LF)`: dropping it renders fine and changes
-    which line-break characters the caller's `.` will cross.
-
-    Both semantics -- substring-versus-whole-string, and the newline behaviour -- are pinned
-    by live-backend cases instead. For the newline behaviour, in
-    `tests/integration/data_sources_and_expectations/expectations/test_expect_column_values_to_match_regex.py`:
-    `test_exasol_caller_dot_does_not_cross_a_newline`, whose exact `unexpected_list`
-    separates all three candidate wrappings, and
-    `test_exasol_added_wildcards_still_cross_a_newline`, which fails if the modifier is
-    deleted rather than scoped. For substring-versus-whole-string,
-    `TestNormalSql::test_failure[exasol-empty_regex]` in
-    `tests/integration/data_sources_and_expectations/expectations/test_expect_column_values_to_not_match_regex.py`,
-    and `test_regex_match_is_a_substring_search_not_a_whole_string_match` in
-    `tests/integration/data_sources_and_expectations/test_curated_backend_suite.py`. All
-    are red against a live Exasol under the wrong wrapping and green under the right one.
+    Detection is by dialect `name` because Exasol resolves no dialect module. The wrapped
+    literal is the substring search the metric requires; only a live backend can prove the
+    server reads it that way rather than as a whole-string match.
     """
     stub: Any = _DialectDetectionStub(name="exasol")
     column: Any = sa.column("a")
@@ -1839,38 +1805,18 @@ def test_get_dialect_regex_expression_renders_exasol_native_predicate(
     assert rendered != verbatim_sql, (
         "the branch emitted the caller's pattern as the complete quoted literal, so it is "
         "asking the server for a whole-string match where the metric's contract is a "
-        "substring search -- see the live-backend cases named in this test's docstring"
+        "substring search -- a change to this literal must be re-verified against a live "
+        "Exasol server"
     )
 
 
 @pytest.mark.unit
 def test_get_dialect_regex_expression_resolves_exasol_aggregate_family() -> None:
-    """Pins how `sa.not_()` renders over the Exasol branch's infix expression.
+    """Pin how `sa.not_()` renders over the Exasol branch's infix predicate.
 
-    The branch returns a `custom_op` binary expression, so `sa.not_()` over the positive
-    form parenthesises the predicate -- `NOT (a REGEXP_LIKE 'test')` -- rather than
-    switching to the `NOT REGEXP_LIKE` operator token that the row-level negative form
-    uses and that the test above pins. That is a second rendering path through the same
-    branch, so it is pinned separately. The shape below was executed verbatim against a
-    live Exasol 2026.2.0-nano container and the server accepts it. Like the test above, it
-    pins a rendering only -- the text does not reveal how the server reads the predicate.
-
-    The two aggregate modules the Oracle test above names --
-    `column_values_match_regex_values.py` and `column_values_not_match_regex_values.py` --
-    reach the helper on Exasol, so the SQL pinned below is the SQL they emit. Each prefers
-    `execution_engine.dialect_module` and falls back to `execution_engine.dialect` when it
-    is None, which it is for Exasol; that fallback is what carries the live dialect instance
-    into the branch this test drives directly.
-
-    That makes the pinned SQL theirs. It does not make this test their coverage. It pins a
-    rendering, and the rendering is blind to how the server reads the predicate. Whether
-    those two modules compute the right answer on Exasol is settled by
-    `tests/integration/metrics/column/test_values_match_regex_values.py` and its not-match
-    twin, which run them against a live container -- `test_partial_match_characters[exasol]`
-    in particular, whose expected rows separate a substring reading from a whole-string one.
-    That the fallback resolves at all is pinned without a container by
-    `test_module_less_exasol_dialect_reaches_the_regex_branch` in
-    `tests/expectations/metrics/test_regex_unsupported_dialect.py`.
+    The aggregate providers reach the branch through the live dialect, and `sa.not_()`
+    parenthesises the predicate rather than switching to the `NOT REGEXP_LIKE` token. This
+    pins a rendering only; correctness on the server is a live-backend concern.
     """
     stub: Any = _DialectDetectionStub(name="exasol")
     column: Any = sa.column("a")
@@ -1937,26 +1883,12 @@ def test_get_dialect_regex_expression_resolves_exasol_aggregate_family() -> None
 def test_get_dialect_regex_expression_terminates_exasol_trailing_comment(
     regex: str, positive: bool, expected_sql: str
 ) -> None:
-    """The wrapped literal must survive a comment the caller's own pattern leaves open.
+    """A verbose pattern's trailing `#` comment must not swallow the wrapping's `)`.
 
-    In verbose mode (`re.VERBOSE`, set by a leading `(?x)` or by `(?ix)` and friends) a `#`
-    runs to the end of the pattern, so a caller's trailing comment would otherwise swallow
-    the `)` that closes the wrapping's group and the trailing `(?s:.*)`, leaving the server
-    an unbalanced pattern that it rejects. A newline ends the comment there and is ignorable
-    whitespace in verbose mode.
-
-    That group is `(?x:...)`, not `(?:...)`. A newline alone is not enough, because verbose
-    mode can also arrive from a flag placed after the start of the pattern: Python 3.10
-    applies such a flag to the whole pattern, while PCRE applies it forward from where it
-    appears, so at the end of the caller's pattern extended mode would be off and the
-    newline a literal character -- a match Python accepts and the server rejects. Wrapping
-    the caller's pattern in `(?x:...)` puts the server in extended mode across all of it,
-    which is what Python 3.10's global flag means.
-
-    Only a pattern Python compiles with VERBOSE gets that group and newline. Outside verbose
-    mode a newline is a literal character, so the literal must stay byte-for-byte the plain
-    `(?:...)` form -- which is what the `a b`, scoped `(?x:a b)c` and uncompilable `(` cases
-    pin, and what the parameterized rendering test above pins for a plain pattern.
+    Verbose mode runs a `#` to the end of the pattern, so a verbose pattern is wrapped in
+    `(?x:...)` and ended with a newline -- which both terminates the comment and keeps
+    extended mode on across the whole pattern, matching Python's handling of a mid-pattern
+    flag. A non-verbose pattern must keep the plain `(?:...)` form, where a newline is literal.
     """
     stub: Any = _DialectDetectionStub(name="exasol")
 
@@ -1971,14 +1903,11 @@ def test_get_dialect_regex_expression_terminates_exasol_trailing_comment(
 
 @pytest.mark.unit
 def test_get_dialect_regex_expression_keeps_verbose_mode_on_across_a_mid_pattern_flag() -> None:
-    """A flag after the start of the caller's pattern must not make the newline a literal.
+    """A mid-pattern verbose flag must not turn the appended newline into a literal.
 
-    Only Python 3.10 compiles `(?:(?x)a)b` at all, and it applies the flag to the whole
-    pattern, so `re.search` matches `ab`. PCRE scopes the same flag to the group it sits in,
-    which is why a verbose literal puts the caller's pattern in an outer `(?x:...)` group
-    and not a plain `(?:...)`: there extended mode covers the appended newline wherever the
-    caller's own flag appears. On 3.11+ the pattern does not compile, so it takes the
-    unchanged path like any other rejected pattern.
+    Python 3.10 applies such a flag to the whole pattern while PCRE applies it forward from
+    its position, so a verbose pattern goes inside `(?x:...)`, where extended mode covers the
+    newline. On 3.11+ the pattern does not compile and takes the unchanged path.
     """
     regex = "(?:(?x)a)b"
     stub: Any = _DialectDetectionStub(name="exasol")
