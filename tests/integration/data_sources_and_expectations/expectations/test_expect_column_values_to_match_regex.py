@@ -14,6 +14,7 @@ from tests.integration.data_sources_and_expectations.data_source_lists import (
 from tests.integration.test_utils.data_source_config import (
     BigQueryDatasourceTestConfig,
     ClickHouseDatasourceTestConfig,
+    ExasolDatasourceTestConfig,
     GenericSQLDatasourceTestConfig,
     MySQLDatasourceTestConfig,
     PostgreSQLDatasourceTestConfig,
@@ -28,6 +29,7 @@ from tests.integration.test_utils.data_source_config.sqlite import SqliteDatasou
 SUPPORTED_SQL_DATA_SOURCES: Sequence[DataSourceTestConfig] = [
     BigQueryDatasourceTestConfig(),
     ClickHouseDatasourceTestConfig(),
+    ExasolDatasourceTestConfig(),
     MySQLDatasourceTestConfig(),
     PostgreSQLDatasourceTestConfig(),
     RedshiftDatasourceTestConfig(),
@@ -53,6 +55,17 @@ DATA = pd.DataFrame(
         WITH_NULL: ["abc", None, "ghi"],
     }
 )
+
+# Kept out of DATA: newline handling is dialect-specific, and the shared cases run over
+# six other backends.
+NEWLINE_STRINGS = "newline_strings"
+
+NEWLINE_DATA = pd.DataFrame({NEWLINE_STRINGS: ["a\nb", "a\rb", "axb"]})
+
+# Also kept out of DATA: the pattern below is the case, not the values.
+VERBOSE_STRINGS = "verbose_strings"
+
+VERBOSE_DATA = pd.DataFrame({VERBOSE_STRINGS: ["xxabcyy", "abc", "abc abc"]})
 
 
 @parameterize_batch_for_data_sources(
@@ -288,3 +301,68 @@ def test_unsupported_dialect_states_the_reason(batch_for_datasource: Batch) -> N
     assert all("Regex is not supported for dialect mssql" in message for message in messages), (
         f"exception_message does not state the cause: {messages!r}"
     )
+
+
+@parameterize_batch_for_data_sources(
+    data_source_configs=[ExasolDatasourceTestConfig()],
+    data=NEWLINE_DATA,
+)
+def test_exasol_caller_dot_does_not_cross_a_newline(batch_for_datasource: Batch) -> None:
+    """The caller's own `.` must match what `re.search` matches on Exasol.
+
+    `REGEXP_LIKE` is a whole-string predicate, so the branch wraps the pattern in `.*` to
+    make it a substring search; those wildcards need DOTALL, but only they may get it.
+    `unexpected_list` beyond `["a\\nb"]` (an extra `a\\rb`) means the `(*LF)` verb is missing,
+    and `[]` means a global `(?s)` reached the caller's `.`.
+    """
+    expectation = gxe.ExpectColumnValuesToMatchRegex(column=NEWLINE_STRINGS, regex="a.b")
+
+    result = batch_for_datasource.validate(expectation, result_format=ResultFormat.COMPLETE)
+
+    assert not result.success
+    result_dict = result["result"]
+    assert result_dict["unexpected_list"] == ["a\nb"], (
+        "Exasol's answer for the caller's `.` diverged from re.search -- `[]` means the DOTALL "
+        "modifier is global and reached the caller's pattern, and an extra 'a\\rb' means the "
+        "modifier is scoped but the `(*LF)` newline verb is missing"
+    )
+
+
+@parameterize_batch_for_data_sources(
+    data_source_configs=[ExasolDatasourceTestConfig()],
+    data=NEWLINE_DATA,
+)
+def test_exasol_added_wildcards_still_cross_a_newline(batch_for_datasource: Batch) -> None:
+    """The wildcards the branch adds must keep crossing a newline.
+
+    This is the guard against deleting the DOTALL modifier instead of scoping it: without
+    it, the added `.*` stops crossing a newline, so values `re.search("b")` matches fail here.
+    """
+    expectation = gxe.ExpectColumnValuesToMatchRegex(column=NEWLINE_STRINGS, regex="b")
+
+    result = batch_for_datasource.validate(expectation)
+
+    assert result.success, (
+        "a plain substring pattern failed to match a value containing a newline -- the `.*` "
+        "wildcards the Exasol branch adds have stopped crossing one, which is what removing "
+        "the DOTALL modifier does instead of scoping it"
+    )
+
+
+@parameterize_batch_for_data_sources(
+    data_source_configs=[ExasolDatasourceTestConfig()],
+    data=VERBOSE_DATA,
+)
+def test_exasol_verbose_pattern_trailing_comment(batch_for_datasource: Batch) -> None:
+    """A verbose-mode pattern ending in a `#` comment must reach the server balanced.
+
+    The comment otherwise runs past the `)` that closes the wrapping's group; terminated,
+    every value here matches, as `re.search` says.
+    """
+    expectation = gxe.ExpectColumnValuesToMatchRegex(
+        column=VERBOSE_STRINGS, regex="(?x) abc  # three letters"
+    )
+
+    result = batch_for_datasource.validate(expectation)
+
+    assert result.success

@@ -1,0 +1,44 @@
+services:
+  exasol_db:
+    # exasol/nano, not exasol/docker-db: nano runs unprivileged on a stock runner.
+    # Pinned by index digest (Exasol 2026.2.0-nano.3) so the server build can't change under the lane.
+    # The index has native amd64 and arm64 builds; don't pin a child digest or add
+    # `platform:`, either of which forces emulation on one architecture.
+    image: exasol/nano@sha256:45993493060711ee600f7dbcaecb80fbb0a3c262d3a0efc43491762d71c45c07
+    # Vendor's published nano settings.
+    # `pids_limit: -1` lifts any daemon-default pids ceiling nano's process-per-service model could hit.
+    shm_size: 512mb
+    pids_limit: -1
+    # A missing volume means every run starts from the image's freshly initialized database.
+    ports:
+      - "8563:8563"
+    networks:
+      - dbnet
+
+  # nano is distroless and can't run a healthcheck, so this sidecar carries one for `--wait`.
+  # Its image must stay multi-arch (amd64 and arm64) so the gate runs natively wherever the database does.
+  exasol_ready:
+    image: alpine/openssl:3.5.4
+    entrypoint: ["sleep", "infinity"]
+    depends_on:
+      - exasol_db
+    healthcheck:
+      # A TLS handshake, not a port probe: the port opens well before queries work, and the
+      # handshake succeeds only once the database is up. Keep the grep: s_client can exit 0
+      # on partial failures. `</dev/null` stops s_client waiting on stdin.
+      test:
+        [
+          "CMD-SHELL",
+          "openssl s_client -brief -connect exasol_db:8563 </dev/null 2>&1 | grep -q 'Verification'",
+        ]
+      # 10s + 40 * 5s = 210s, inside the task runner's 300s --wait-timeout.
+      interval: 5s
+      timeout: 10s
+      start_period: 10s
+      retries: 40
+    networks:
+      - dbnet
+
+networks:
+  dbnet:
+    driver: bridge

@@ -97,6 +97,19 @@ _OUTSIDE_SHARED_PARAMETERIZATION: Final[Mapping[str, str]] = {
         "curated tier: its dialect behavior is proven by the curated backend suite, and the "
         "shared parameterization deliberately omits it"
     ),
+    "exasol": (
+        "curated tier: its dialect behavior is proven by the curated backend suite, and the "
+        "shared parameterization deliberately omits it -- except for six modules whose "
+        "hand-written backend lists it joins: "
+        "test_expect_column_values_to_match_regex.py, "
+        "test_expect_column_values_to_match_regex_list.py, "
+        "test_expect_column_values_to_not_match_regex.py, "
+        "test_expect_column_values_to_not_match_regex_list.py, "
+        "test_values_match_regex_values.py and test_values_not_match_regex_values.py. There, "
+        "only a live server can pin that its whole-string REGEXP_LIKE becomes the substring "
+        "search the metric contract requires. The last two are also the only live-server "
+        "coverage of the aggregate providers' live-dialect fallback"
+    ),
     "oracle": (
         "curated tier: its dialect behavior is proven by the curated backend suite, and the "
         "shared parameterization deliberately omits it"
