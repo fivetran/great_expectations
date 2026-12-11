@@ -576,7 +576,9 @@ class Expectation(pydantic.BaseModel, metaclass=MetaExpectation):
         """Save the current state of this Expectation."""
         if not self._save_callback:
             raise RuntimeError(  # noqa: TRY003 # FIXME CoP
-                "Expectation must be added to ExpectationSuite before it can be saved."
+                "Expectation must be added to ExpectationSuite before it can be saved. "
+                "If add_expectation found an equivalent Expectation already in the suite, "
+                "save the Expectation that add_expectation returned."
             )
         if self._include_rendered_content:
             self.render()

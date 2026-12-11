@@ -399,6 +399,18 @@ class TestCRUDMethods:
         context.expectations_store.add_expectation.assert_not_called()
 
     @pytest.mark.filesystem
+    def test_filesystem_saving_the_duplicate_that_was_passed_in_points_to_the_returned_one(
+        self, empty_data_context, expectation
+    ):
+        suite = empty_data_context.suites.add(ExpectationSuite("test-suite"))
+        duplicate = deepcopy(expectation)
+        suite.add_expectation(expectation)
+        suite.add_expectation(duplicate)
+
+        with pytest.raises(RuntimeError, match="the Expectation that add_expectation returned"):
+            duplicate.save()
+
+    @pytest.mark.filesystem
     def test_filesystem_expectation_returned_for_a_duplicate_can_be_saved(
         self, empty_data_context, expectation
     ):
