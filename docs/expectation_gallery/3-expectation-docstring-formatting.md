@@ -5,7 +5,7 @@ The content of an Expectation's docstring is the majority of what is rendered on
 
 The only strictly enforced rule for Expectation docstrings is that the first line begins with "Expect " and ends with a period. That first line should be directly next to the triple quote, not on a new line.
 
-As a part of the [CI pipeline to build the Expectation Gallery](https://github.com/great-expectations/great_expectations/blob/develop/docs/expectation_gallery/1-the-build_gallery.py-script.md#the-build_gallerypy-script-in-ci), there is a [`format_docstring_to_markdown` function](https://github.com/great-expectations/great_expectations/blob/98259c16bd439904da2fd08c2e244b6684821302/assets/scripts/build_gallery.py#L601-L672) that is called to take the raw docstring for an Expectation and convert it to markdown. That function makes a lot of assumptions based on indent-level, newlines, and special character sequences.
+When the Expectation Gallery is built with the [`build_gallery.py` script](https://github.com/great-expectations/great_expectations/blob/develop/docs/expectation_gallery/1-the-build_gallery.py-script.md), there is a [`format_docstring_to_markdown` function](https://github.com/great-expectations/great_expectations/blob/98259c16bd439904da2fd08c2e244b6684821302/assets/scripts/build_gallery.py#L601-L672) that is called to take the raw docstring for an Expectation and convert it to markdown. That function makes a lot of assumptions based on indent-level, newlines, and special character sequences.
 
 ## Sample docstring
 

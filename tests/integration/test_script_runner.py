@@ -607,7 +607,6 @@ def _check_for_skipped_tests(  # noqa: C901, PLR0912 # FIXME CoP
     elif BackendDependencies.BIGQUERY in dependencies and (
         pytest_args.no_sqlalchemy or not pytest_args.bigquery
     ):
-        # TODO : Investigate whether this test should be handled by azure-pipelines-cloud-db-integration.yml  # noqa: E501 # FIXME CoP
         pytest.skip("Skipping bigquery tests")
     elif BackendDependencies.GCS in dependencies and not pytest_args.gcs:
         pytest.skip("Skipping GCS tests")

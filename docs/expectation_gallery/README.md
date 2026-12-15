@@ -19,17 +19,3 @@ python ./build_gallery.py --backends "pandas, spark, sqlite, postgresql" expect_
 ### ExpectationNotFoundError raised in `get_expectation_impl`
 
 This will happen if the `CamelCaseName` (Expectation class name) and `snake_case_name` (file name that has the definition of the Expectation class) do not match. **Look very closely** for the typo and either rename the class or the file name.
-
-### Newly merged Expectation is missing from the staging Expectation Gallery
-
-> &lt;https://staging-great-expectations.netlify.app/expectations&gt;
-
-If you have [manually triggered the expectation_gallery pipeline](https://github.com/great-expectations/great_expectations/blob/develop/docs/expectation_gallery/1-the-build_gallery.py-script.md#manually-triggered-pipeline) or the [morning cron job against develop](https://github.com/great-expectations/great_expectations/blob/develop/docs/expectation_gallery/1-the-build_gallery.py-script.md#the-build_gallerypy-script-in-ci) has completed, visit &lt;https://dev.azure.com/great-expectations/great_expectations/_build?definitionId=14&gt;, click the "run" in question, click the `build_gallery_staging` stage, then click `Show gallery tracebacks`. If there is no traceback for your Expectation, [re-deploy the staging site on Netlify](https://github.com/great-expectations/great_expectations/blob/develop/docs/expectation_gallery/2-managing-the-expectation-gallery-site.md#re-deploy-the-staging-site).
-
-If there is a traceback for your Expectation, try to resolve it in your current branch or a new branch. See [info about gallery-tracebacks.txt](https://github.com/great-expectations/great_expectations/blob/develop/docs/expectation_gallery/1-the-build_gallery.py-script.md#gallery-tracebackstxt).
-
-### The production Expectation Gallery is out of date
-
-> &lt;https://greatexpectations.io/expectations&gt;
-
-You must [manually promote staging to prod](https://github.com/great-expectations/great_expectations/blob/develop/docs/expectation_gallery/2-managing-the-expectation-gallery-site.md#manually-promote-staging-to-prod).
