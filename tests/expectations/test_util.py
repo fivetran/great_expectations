@@ -682,8 +682,6 @@ def test__should_we_generate_this_test__sqlalchemy():
 def test__should_we_generate_this_test__pandas():
     """
     Our CI/CD runs tests against pandas versions 0.23.4, 0.25.3, and latest (1.x currently)
-
-    See: azure-pipelines.yml in project root
     """
     major, minor, *_ = pd.__version__.split(".")
 
