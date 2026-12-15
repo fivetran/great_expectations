@@ -313,7 +313,6 @@ jobs:
       REDSHIFT_DATABASE: ${{secrets.REDSHIFT_DATABASE}}
       REDSHIFT_SSLMODE: ${{secrets.REDSHIFT_SSLMODE}}
       # azure
-      AZURE_ACCESS_KEY: ${{secrets.AZURE_ACCESS_KEY}}
       AZURE_CREDENTIAL: ${{secrets.AZURE_CREDENTIAL}}
       AZURE_CONTAINER: ${{secrets.AZURE_CONTAINER}}
       AZURE_STORAGE_ACCOUNT_URL: ${{secrets.AZURE_STORAGE_ACCOUNT_URL}}
@@ -326,20 +325,10 @@ jobs:
       SNOWFLAKE_ROLE: ${{secrets.SNOWFLAKE_ROLE}}
       SNOWFLAKE_PRIVATE_KEY: ${{secrets.SNOWFLAKE_PRIVATE_KEY}}
       # cloud-specific
-      AUTH0_DOMAIN: ${{secrets.AUTH0_DOMAIN}}
-      AUTH0_API_AUDIENCE: ${{secrets.AUTH0_API_AUDIENCE}}
       LD_SDK_KEY: default
       GX_LD_BASE_URI: "http://localhost:8765"
       GX_LD_EVENTS_URI: "http://localhost:8765"
       GX_LD_STREAM_URI: "http://localhost:8765"
-      LAUNCH_DARKLY_DEV_SERVER_ACCESS_TOKEN: ${{ secrets.LAUNCH_DARKLY_DEV_SERVER_ACCESS_TOKEN }}
-      GX_SCHEDULER_LAMBDA_ARN: ${{secrets.GX_SCHEDULER_LAMBDA_ARN}}
-      GX_SCHEDULER_EXECUTION_ROLE_ARN: ${{secrets.GX_SCHEDULER_EXECUTION_ROLE_ARN}}
-      GX_SCHEDULER_EVENTBRIDGE_DLQ_ARN: ${{secrets.GX_SCHEDULER_EVENTBRIDGE_DLQ_ARN}}
-      GX_SCHEDULER_EVENTBRIDGE_REGION: ${{secrets.GX_SCHEDULER_EVENTBRIDGE_REGION}}
-      LOCALSTACK_AWS_ENDPOINT_URL: ${{secrets.LOCALSTACK_AWS_ENDPOINT_URL}}
-      LOCALSTACK_AWS_SECRET_ACCESS_KEY: ${{secrets.LOCALSTACK_AWS_SECRET_ACCESS_KEY}}
-      LOCALSTACK_AWS_ACCESS_KEY_ID: ${{secrets.LOCALSTACK_AWS_ACCESS_KEY_ID}}
       LOGGING_LEVEL: DEBUG
       ENVIRONMENT: local
     permissions:
@@ -546,10 +535,6 @@ jobs:
       id-token: write
       contents: read
     runs-on: ubuntu-latest
-    env:
-      GX_MS_TEAMS_WEBHOOK: ${{ secrets.GX_MS_TEAMS_WEBHOOK }}
-      OUTDATED_MS_TEAMS_WEBHOOK: ${{ secrets.OUTDATED_MS_TEAMS_WEBHOOK }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4.3.1
@@ -589,9 +574,7 @@ jobs:
       GE_TEST_BIGQUERY_DATASET: ${{secrets.GE_TEST_BIGQUERY_DATASET}}
       GOOGLE_APPLICATION_CREDENTIALS: "gcp-credentials.json"
       # aws
-      AWS_ACCESS_KEY_ID: ${{secrets.CI_AWS_ACCESS_KEY_ID}}
       AWS_DEFAULT_REGION: ${{secrets.CI_AWS_DEFAULT_REGION}}
-      AWS_SECRET_ACCESS_KEY: ${{secrets.CI_AWS_SECRET_ACCESS_KEY}}
       # DATABRICKS_TOKEN is minted at runtime from the service principal's OAuth
       # credentials in the "Mint Databricks OAuth access token" step below.
       DATABRICKS_HOST: ${{secrets.DATABRICKS_HOST}}
@@ -1290,38 +1273,3 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true # prevent against pushing duplicate versions
-
-  notify_on_failure:
-    needs:
-      [
-        check-actor-permissions,
-        doc-checks,
-        static-analysis,
-        docs-snippets,
-        unit-tests,
-        integration-tests,
-        marker-tests,
-        pyspark4-marker-tests,
-        marker-tests-snowflake,
-        min-versions,
-        pydantic-v1,
-        pandas2-test,
-        marshmallow4-test,
-        airflow-min-versions,
-        import_gx,
-        build-n-publish,
-      ]
-    if: failure() && !cancelled() && github.event_name != 'pull_request_target' && github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Scheduled CI job failure
-        id: slack
-        uses: slackapi/slack-github-action@v1.24.0
-        with:
-          payload: |
-            {
-              "event_name": "${{ github.event_name }}",
-              "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            }
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_CI_WEBHOOK_URL }}
