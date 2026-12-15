@@ -276,8 +276,8 @@ class ValidationResultsPageRenderer(Renderer):
 
         include_run_name: bool = False
         if (
-            run_name_as_time != run_time_datetime  # noqa: PLR1714 # FIXME CoP
-            and run_name_as_time != "__none__"
+            run_name_as_time != run_time_datetime
+            and run_name != "__none__"
         ):
             include_run_name = True
 
@@ -913,8 +913,8 @@ class ProfilingResultsPageRenderer(Renderer):
 
         include_run_name: bool = False
         if (
-            run_name_as_time != run_time_datetime  # noqa: PLR1714 # FIXME CoP
-            and run_name_as_time != "__none__"
+            run_name_as_time != run_time_datetime
+            and run_name != "__none__"
         ):
             include_run_name = True
 
