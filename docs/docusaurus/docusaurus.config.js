@@ -28,17 +28,6 @@ module.exports = {
         id: 'GTM-K63L45F' // GTM Container ID
       }
     ],
-    // PostHog plugin for documentation analytics only
-    [
-      'posthog-docusaurus',
-      {
-        apiKey: process.env.POSTHOG_API_KEY,
-        enableInDevelopment: false,
-        debug: false,
-        // Use history_change for SPA pageview tracking
-        capture_pageview: 'history_change',
-      }
-    ],
   ],
 
   scripts: [
