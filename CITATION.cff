@@ -9,11 +9,6 @@ authors:
   website: https://greatexpectations.io
   email: team@greatexpectations.io
 cff-version: 1.2.0
-identifiers:
-- description: This is the collection of all archived snapshots of all versions of
-    Great Expectations
-  type: doi
-  value: 10.5281/zenodo.5683574
 keywords:
 - data quality
 - pipeline testing
