@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import random
+import sys
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, Callable, Final, List, Union
 from unittest import mock
@@ -1758,6 +1759,167 @@ def test_get_dialect_regex_expression_resolves_oracle_regex_list_not_match_famil
     assert str(compound_condition.compile(compile_kwargs={"literal_binds": True})) == (
         "NOT regexp_like(a, 'foo') AND NOT regexp_like(a, 'bar')"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "positive,expected_sql,verbatim_sql",
+    [
+        pytest.param(
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?:test)(?s:.*)'",
+            "a REGEXP_LIKE 'test'",
+            id="positive",
+        ),
+        # Unlike Oracle, the negated form is its own operator token, not `sa.not_()` over
+        # the positive one: the branch emits `NOT REGEXP_LIKE` the way the MySQL branch
+        # emits `NOT REGEXP`. How `sa.not_()` over the positive form renders is pinned
+        # separately below, because one aggregate caller relies on that instead.
+        pytest.param(
+            False,
+            "a NOT REGEXP_LIKE '(*LF)(?s:.*)(?:test)(?s:.*)'",
+            "a NOT REGEXP_LIKE 'test'",
+            id="negative",
+        ),
+    ],
+)
+def test_get_dialect_regex_expression_renders_exasol_native_predicate(
+    positive: bool, expected_sql: str, verbatim_sql: str
+) -> None:
+    """Pin the literal the Exasol branch emits and its `[NOT] REGEXP_LIKE` operator tokens.
+
+    Detection is by dialect `name` because Exasol resolves no dialect module. The wrapped
+    literal is the substring search the metric requires; only a live backend can prove the
+    server reads it that way rather than as a whole-string match.
+    """
+    stub: Any = _DialectDetectionStub(name="exasol")
+    column: Any = sa.column("a")
+
+    result: Any = get_dialect_regex_expression(
+        column=column, regex="test", dialect=stub, positive=positive
+    )
+
+    assert result is not None
+    rendered = str(result.compile(compile_kwargs={"literal_binds": True}))
+    assert rendered == expected_sql
+    assert rendered != verbatim_sql, (
+        "the branch emitted the caller's pattern as the complete quoted literal, so it is "
+        "asking the server for a whole-string match where the metric's contract is a "
+        "substring search -- a change to this literal must be re-verified against a live "
+        "Exasol server"
+    )
+
+
+@pytest.mark.unit
+def test_get_dialect_regex_expression_resolves_exasol_aggregate_family() -> None:
+    """Pin how `sa.not_()` renders over the Exasol branch's infix predicate.
+
+    The aggregate providers reach the branch through the live dialect, and `sa.not_()`
+    parenthesises the predicate rather than switching to the `NOT REGEXP_LIKE` token. This
+    pins a rendering only; correctness on the server is a live-backend concern.
+    """
+    stub: Any = _DialectDetectionStub(name="exasol")
+    column: Any = sa.column("a")
+
+    regex_expression = get_dialect_regex_expression(column=column, regex="test", dialect=stub)
+    assert regex_expression is not None, (
+        "get_dialect_regex_expression returned None for Exasol -- the branch is gone or is "
+        "no longer detected by dialect name, and the sa.not_() rendering below cannot be pinned"
+    )
+
+    match_query = sa.select(column).where(regex_expression)
+    assert str(match_query.compile(compile_kwargs={"literal_binds": True})) == (
+        "SELECT a \nWHERE a REGEXP_LIKE '(*LF)(?s:.*)(?:test)(?s:.*)'"
+    )
+
+    not_match_query = sa.select(column).where(sa.not_(regex_expression))
+    assert str(not_match_query.compile(compile_kwargs={"literal_binds": True})) == (
+        "SELECT a \nWHERE NOT (a REGEXP_LIKE '(*LF)(?s:.*)(?:test)(?s:.*)')"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "regex,positive,expected_sql",
+    [
+        pytest.param(
+            "(?x) abc  # three letters",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?x:(?x) abc  # three letters\n)(?s:.*)'",
+            id="leading-verbose-flag-with-trailing-comment",
+        ),
+        pytest.param(
+            "(?ix) a b c # letters",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?x:(?ix) a b c # letters\n)(?s:.*)'",
+            id="leading-verbose-and-ignorecase-flags-with-trailing-comment",
+        ),
+        pytest.param(
+            "(?x) abc # comment",
+            False,
+            "a NOT REGEXP_LIKE '(*LF)(?s:.*)(?x:(?x) abc # comment\n)(?s:.*)'",
+            id="negative-form-shares-the-terminated-literal",
+        ),
+        pytest.param(
+            "(?x:a b)c",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?:(?x:a b)c)(?s:.*)'",
+            id="scoped-verbose-group-closes-itself",
+        ),
+        pytest.param(
+            "a b",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?:a b)(?s:.*)'",
+            id="no-verbose-mode",
+        ),
+        pytest.param(
+            "(",
+            True,
+            "a REGEXP_LIKE '(*LF)(?s:.*)(?:()(?s:.*)'",
+            id="pattern-python-rejects",
+        ),
+    ],
+)
+def test_get_dialect_regex_expression_terminates_exasol_trailing_comment(
+    regex: str, positive: bool, expected_sql: str
+) -> None:
+    """A verbose pattern's trailing `#` comment must not swallow the wrapping's `)`.
+
+    Verbose mode runs a `#` to the end of the pattern, so a verbose pattern is wrapped in
+    `(?x:...)` and ended with a newline -- which both terminates the comment and keeps
+    extended mode on across the whole pattern, matching Python's handling of a mid-pattern
+    flag. A non-verbose pattern must keep the plain `(?:...)` form, where a newline is literal.
+    """
+    stub: Any = _DialectDetectionStub(name="exasol")
+
+    result: Any = get_dialect_regex_expression(
+        column=sa.column("a"), regex=regex, dialect=stub, positive=positive
+    )
+
+    assert result is not None
+    rendered = str(result.compile(compile_kwargs={"literal_binds": True}))
+    assert rendered == expected_sql
+
+
+@pytest.mark.unit
+def test_get_dialect_regex_expression_keeps_verbose_mode_on_across_a_mid_pattern_flag() -> None:
+    """A mid-pattern verbose flag must not turn the appended newline into a literal.
+
+    Python 3.10 applies such a flag to the whole pattern while PCRE applies it forward from
+    its position, so a verbose pattern goes inside `(?x:...)`, where extended mode covers the
+    newline. On 3.11+ the pattern does not compile and takes the unchanged path.
+    """
+    regex = "(?:(?x)a)b"
+    stub: Any = _DialectDetectionStub(name="exasol")
+
+    result: Any = get_dialect_regex_expression(column=sa.column("a"), regex=regex, dialect=stub)
+
+    assert result is not None
+    rendered = str(result.compile(compile_kwargs={"literal_binds": True}))
+    if sys.version_info >= (3, 11):
+        assert rendered == "a REGEXP_LIKE '(*LF)(?s:.*)(?:(?:(?x)a)b)(?s:.*)'"
+    else:
+        assert rendered == "a REGEXP_LIKE '(*LF)(?s:.*)(?x:(?:(?x)a)b\n)(?s:.*)'"
 
 
 @pytest.fixture

@@ -114,3 +114,28 @@ class TestSetupIntegration:
             "comes from reqs/requirements-dev-oracle.txt, not from `sqla_keys`, whose "
             f"shared constraint floors SQLAlchemy only at 1.4.0: {extras['oracle']}"
         )
+
+    @pytest.mark.filesystem
+    def test_exasol_is_not_a_published_extra(self):
+        """Exasol's driver is installed for the curated lane, not offered to users.
+
+        `get_extras_require` derives extras by globbing `reqs/`, so the dev requirements file
+        alone would publish the extra. Publishing it and adding its install-table row are one
+        user-facing change; until it lands the key is held in `ignore_keys`, and this test
+        keeps that hold from being reverted.
+        """
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(project_root)
+            extras = get_extras_require()
+        finally:
+            os.chdir(original_cwd)
+
+        assert (project_root / "reqs" / "requirements-dev-exasol.txt").exists(), (
+            "The Exasol dev requirements file is what makes this hold necessary; "
+            "if it is gone, remove this test with it."
+        )
+        assert "exasol" not in extras, (
+            "`exasol` is now a published extra. If that is intended, delete this test "
+            "and add the install row to the SQL dialect installation-commands table."
+        )

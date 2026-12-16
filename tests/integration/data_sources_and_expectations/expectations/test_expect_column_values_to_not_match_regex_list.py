@@ -14,6 +14,7 @@ from tests.integration.test_utils.data_source_config import (
     ClickHouseDatasourceTestConfig,
     DatabricksDatasourceTestConfig,
     DataSourceTestConfig,
+    ExasolDatasourceTestConfig,
     GenericSQLDatasourceTestConfig,
     MySQLDatasourceTestConfig,
     PandasDataFrameDatasourceTestConfig,
@@ -41,6 +42,7 @@ SUPPORTED_DATA_SOURCES: Sequence[DataSourceTestConfig] = [
     PandasFilesystemCsvDatasourceTestConfig(),
     DatabricksDatasourceTestConfig(),
     ClickHouseDatasourceTestConfig(),
+    ExasolDatasourceTestConfig(),
     MySQLDatasourceTestConfig(),
     PostgreSQLDatasourceTestConfig(),
     RedshiftDatasourceTestConfig(),
@@ -67,6 +69,18 @@ def test_golden_path(batch_for_datasource: Batch) -> None:
     expectation = gxe.ExpectColumnValuesToNotMatchRegexList(column=COL_A, regex_list=["x.", "a.."])
     result = batch_for_datasource.validate(expectation)
     assert result.success
+
+
+@parameterize_batch_for_data_sources(data_source_configs=[ExasolDatasourceTestConfig()], data=DATA)
+def test_a_value_matching_one_pattern_is_unexpected(batch_for_datasource: Batch) -> None:
+    """Every value is tested against every pattern; one match makes it unexpected."""
+    expectation = gxe.ExpectColumnValuesToNotMatchRegexList(
+        column=COL_B,
+        regex_list=["a", "x."],
+    )
+    result = batch_for_datasource.validate(expectation)
+    assert result.success is False
+    assert result.result["unexpected_count"] == 1
 
 
 class TestNormalSql:

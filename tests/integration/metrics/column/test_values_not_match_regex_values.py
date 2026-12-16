@@ -6,7 +6,10 @@ from great_expectations.metrics.column.values_not_match_regex_values import (
     ColumnValuesNotMatchRegexValuesResult,
 )
 from tests.integration.conftest import parameterize_batch_for_data_sources
-from tests.integration.test_utils.data_source_config import SQLServerDatasourceTestConfig
+from tests.integration.test_utils.data_source_config import (
+    ExasolDatasourceTestConfig,
+    SQLServerDatasourceTestConfig,
+)
 from tests.metrics.conftest import SQL_DATA_SOURCES, SnowflakeDatasourceTestConfig
 
 COLUMN_NAME = "whatevs"
@@ -24,6 +27,13 @@ REGEX_CAPABLE_SQL_DATA_SOURCES = [
     datasource
     for datasource in SQL_DATA_SOURCES
     if not isinstance(datasource, SQLServerDatasourceTestConfig)
+] + [
+    # Exasol is hand-added: it is curated-tier, not CANONICAL_EXPECTATIONS, so the shared
+    # criterion excludes it, and granting that tier would enrol it in every module reading the
+    # shared lists. Without this entry these metrics never exercise Exasol's regex. These two
+    # modules are also the only live-server coverage of the aggregate providers' live-dialect
+    # fallback.
+    ExasolDatasourceTestConfig(),
 ]
 
 REGEX_CAPABLE_SQL_DATA_SOURCES_EXCEPT_SNOWFLAKE = [

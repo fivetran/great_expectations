@@ -81,6 +81,10 @@ def get_extras_require():
         "test",
         "tools",
         "all-contrib-expectations",
+        # Test-only for now. The extras map is derived by globbing `reqs/`, so the dev
+        # requirements file alone would publish `pip install 'great_expectations[exasol]'`.
+        # Move this key into `sqla_keys` to publish it, together with the install-table row.
+        "exasol",
     )
 
     requirements_dir = "reqs"

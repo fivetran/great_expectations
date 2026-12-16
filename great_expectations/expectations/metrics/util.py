@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 from collections import UserDict
 from types import ModuleType
 from typing import (
@@ -116,6 +117,15 @@ def _is_databricks_dialect(dialect: ModuleType | sa.Dialect | Type[sa.Dialect]) 
     except Exception:
         pass
     return False
+
+
+def _regex_has_verbose_flag(regex: str) -> bool:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return bool(re.compile(regex).flags & re.VERBOSE)
+        except re.error:
+            return False
 
 
 def get_dialect_regex_expression(  # noqa: C901, PLR0911, PLR0912, PLR0915 # FIXME CoP
@@ -309,6 +319,33 @@ def get_dialect_regex_expression(  # noqa: C901, PLR0911, PLR0912, PLR0915 # FIX
             pass
     except AttributeError:
         pass
+
+    # Exasol: GX has no dialect module for it, so match on the live dialect's name.
+    # REGEXP_LIKE is an infix operator here (the function form is a parse error) and
+    # matches the whole string, so the pattern is wrapped to give re.search semantics:
+    #   (*LF)       Python's newline rules for the caller's `.`; must lead the pattern.
+    #   (?s:.*)     only the added wildcards cross newlines, not the caller's `.`.
+    #   (?:...)     keeps a top-level `|` or leading inline flag inside the caller's pattern.
+    #   (?x:...\n)  for a verbose pattern: extended mode across the whole pattern, as
+    #               Python applies it, and a newline that ends any trailing `#` comment.
+    # Not fixable by wrapping: Exasol's \d \w \s are ASCII-only, and '' reads as NULL.
+    if getattr(dialect, "name", None) == GXSqlDialect.EXASOL.value:
+        if _regex_has_verbose_flag(regex):
+            substring_search = f"(*LF)(?s:.*)(?x:{regex}\n)(?s:.*)"
+        else:
+            substring_search = f"(*LF)(?s:.*)(?:{regex})(?s:.*)"
+        if positive:
+            return sqlalchemy.BinaryExpression(
+                column,
+                sqlalchemy.literal(substring_search),
+                sqlalchemy.custom_op("REGEXP_LIKE"),
+            )
+        else:
+            return sqlalchemy.BinaryExpression(
+                column,
+                sqlalchemy.literal(substring_search),
+                sqlalchemy.custom_op("NOT REGEXP_LIKE"),
+            )
 
     return None
 
