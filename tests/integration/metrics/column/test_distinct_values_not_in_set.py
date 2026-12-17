@@ -67,3 +67,18 @@ class TestColumnDistinctValuesNotInSet:
 
         assert isinstance(metric_result, ColumnDistinctValuesNotInSetResult)
         assert len(metric_result.value) == 2
+
+    @parameterize_batch_for_data_sources(
+        data_source_configs=ALL_DATA_SOURCES,
+        data=DATA_FRAME,
+    )
+    def test_value_set_with_none(self, batch_for_datasource: Batch) -> None:
+        """When value_set contains None, non-matching values should still be returned."""
+        metric = ColumnDistinctValuesNotInSet(
+            column=COLUMN_NAME,
+            value_set=["a", "b", None],  # missing "c"
+        )
+        metric_result = batch_for_datasource.compute_metrics(metric)
+
+        assert isinstance(metric_result, ColumnDistinctValuesNotInSetResult)
+        assert metric_result.value == ["c"]
