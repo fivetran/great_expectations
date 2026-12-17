@@ -4,6 +4,7 @@ import pytest
 import great_expectations.expectations as gxe
 from great_expectations.core.result_format import ResultFormat
 from great_expectations.datasource.fluent.interfaces import Batch
+from great_expectations.expectations.row_conditions import Column
 from tests.integration.conftest import parameterize_batch_for_data_sources
 from tests.integration.data_sources_and_expectations.data_source_lists import (
     JUST_PANDAS_DATA_SOURCES,
@@ -193,3 +194,29 @@ def test_row_with_one_null(
     result = batch_for_datasource.validate(expectation)
     assert result.success is (unexpected_count == 0)
     assert result.result["unexpected_count"] == unexpected_count
+
+
+ROW_CONDITION_DATA = pd.DataFrame(
+    {
+        "a": [1, 2, 3],
+        "b": [1, 2, 3],
+        "flag": [0, 1, 1],
+    }
+)
+
+
+@parameterize_batch_for_data_sources(
+    data_source_configs=[*PANDAS_DATA_SOURCES, *SQL_DATA_SOURCES], data=ROW_CONDITION_DATA
+)
+def test_row_condition_excludes_unexpected_pair(batch_for_datasource: Batch) -> None:
+    expectation = gxe.ExpectColumnPairValuesToBeInSet(
+        column_A="a",
+        column_B="b",
+        value_pairs_set=[(2, 2), (3, 3)],
+        row_condition=Column("flag") > 0,
+    )
+    result = batch_for_datasource.validate(expectation, result_format=ResultFormat.BASIC)
+    assert result.success
+    assert result.result["element_count"] == 2
+    assert result.result["unexpected_count"] == 0
+    assert result.result["missing_count"] == 0

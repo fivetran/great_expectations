@@ -21,13 +21,6 @@ from great_expectations.expectations.metrics.map_metric_provider import (
 class ColumnPairValuesInSet(ColumnPairMapMetricProvider):
     condition_metric_name = "column_pair_values.in_set"
     condition_value_keys = ("value_pairs_set",)
-    condition_domain_keys = (
-        "batch_id",
-        "table",
-        "column_A",
-        "column_B",
-        "ignore_row_if",
-    )
 
     # noinspection PyPep8Naming
     @column_pair_condition_partial(engine=PandasExecutionEngine)
