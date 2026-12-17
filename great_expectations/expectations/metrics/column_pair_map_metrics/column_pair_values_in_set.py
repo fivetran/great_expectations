@@ -66,6 +66,8 @@ class ColumnPairValuesInSet(ColumnPairMapMetricProvider):
             return sa.case((column_A == column_B, True), else_=True)
 
         value_pairs_set = [(x, y) for x, y in value_pairs_set]
+        if not value_pairs_set:
+            return sa.false()
 
         def _equals(column, value):
             # `column == None` compiles to IS NULL, which is never NULL itself. Any other
@@ -93,6 +95,8 @@ class ColumnPairValuesInSet(ColumnPairMapMetricProvider):
             return column_A == column_B
 
         value_pairs_set = [(x, y) for x, y in value_pairs_set]
+        if not value_pairs_set:
+            return F.lit(False)
         conditions = [
             (column_A.eqNullSafe(F.lit(x)) & column_B.eqNullSafe(F.lit(y)))
             for x, y in value_pairs_set

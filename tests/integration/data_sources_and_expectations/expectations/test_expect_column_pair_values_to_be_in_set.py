@@ -193,3 +193,14 @@ def test_row_with_one_null(
     result = batch_for_datasource.validate(expectation)
     assert result.success is (unexpected_count == 0)
     assert result.result["unexpected_count"] == unexpected_count
+
+
+@parameterize_batch_for_data_sources(data_source_configs=ALL_DATA_SOURCES, data=DATA)
+def test_empty_value_pairs_set(batch_for_datasource: Batch) -> None:
+    expectation = gxe.ExpectColumnPairValuesToBeInSet(
+        column_A="foo", column_B="bar", value_pairs_set=[]
+    )
+    result = batch_for_datasource.validate(expectation)
+    assert not result.success
+    assert not result.exception_info.get("raised_exception")
+    assert result.result["unexpected_count"] == len(DATA)
