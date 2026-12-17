@@ -3,6 +3,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Iterable, List, Literal, Union, overload
 
+import numpy as np
+
 from great_expectations._docs_decorators import public_api
 from great_expectations.compatibility.pydantic import BaseModel, Field, root_validator, validator
 from great_expectations.compatibility.typing_extensions import override
@@ -292,6 +294,17 @@ class ComparisonCondition(Condition):
     column: Column
     operator: Operator
     parameter: Parameter = Field(...)
+
+    @validator("parameter", pre=True)
+    def _convert_numpy_scalar_parameter(cls, parameter):
+        # A threshold read off a DataFrame, such as df["x"].max(), is a NumPy scalar.
+        # pandas and Spark write the parameter into their filter with repr(), and NumPy 2
+        # renders np.int64(3) as "np.int64(3)", which neither can parse. sqlite3 binds a
+        # NumPy integer as a BLOB, which compares greater than every number, so the filter
+        # keeps the wrong rows without raising. A plain Python scalar works on every engine.
+        if isinstance(parameter, (np.bool_, np.number, np.str_)):
+            return parameter.item()
+        return parameter
 
     @root_validator
     def _validate_parameter_not_none(cls, values):
