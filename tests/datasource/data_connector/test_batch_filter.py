@@ -89,6 +89,46 @@ from great_expectations.datasource.fluent.data_connector.batch_filter import (
         ),
         pytest.param(
             {
+                "index": [-1],
+            },
+            slice(-1, None, None),
+            [9],
+            id="batch_slice: one-element list (negative one); (start, stop=None, step=None)",
+        ),
+        pytest.param(
+            {
+                "index": (-1,),
+            },
+            slice(-1, None, None),
+            [9],
+            id="batch_slice: one-element tuple (negative one); (start, stop=None, step=None)",
+        ),
+        pytest.param(
+            {
+                "index": "[-1]",
+            },
+            slice(-1, None, None),
+            [9],
+            id="batch_slice: str (bracketed negative one); (start, stop=None, step=None)",
+        ),
+        pytest.param(
+            {
+                "index": [-2],
+            },
+            slice(-3, -2, None),
+            [7],
+            id="batch_slice: one-element list (negative two); (start, stop, step=None)",
+        ),
+        pytest.param(
+            {
+                "index": [0],
+            },
+            slice(-1, 0, None),
+            [],
+            id="batch_slice: one-element list (zero); (start, stop, step=None)",
+        ),
+        pytest.param(
+            {
                 "index": "0",
             },
             slice(0, 1, None),
