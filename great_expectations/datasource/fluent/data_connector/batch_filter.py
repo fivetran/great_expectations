@@ -207,6 +207,9 @@ def _batch_slice_from_list_or_tuple(batch_slice: list[int] | tuple[int, ...]) ->
     if len(batch_slice) == 0:
         return slice(0, None, None)
     elif len(batch_slice) == 1 and batch_slice[0] is not None:
+        if batch_slice[0] == -1:
+            # the last batch, as for -1 and "[-1]"
+            return _batch_slice_from_int(batch_slice=batch_slice[0])
         return slice(batch_slice[0] - 1, batch_slice[0])
     elif len(batch_slice) == 2:  # noqa: PLR2004 # FIXME CoP
         return slice(batch_slice[0], batch_slice[1])
